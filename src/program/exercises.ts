@@ -839,6 +839,21 @@ export const GYM_EXERCISES: readonly ExerciseDef[] = [
       'Lying or seated curl machine, pad just above the heels, knees lined up with the pivot. Curl the heels toward your glutes, squeeze, lower slowly. Hips stay down.',
   },
   {
+    id: 'prone-leg-curl',
+    name: 'Prone Leg Curl',
+    muscle: 'Legs',
+    slot: 'hamstring-curl',
+    sets: 3,
+    kind: 'reps',
+    repMin: 8,
+    repMax: 12,
+    equipment: 'machine',
+    startWeightKg: 20,
+    perArm: false,
+    formCue:
+      'Lie face down on the curl machine, knees just off the bench edge and lined up with the pivot, pad just above the heels. Grip the handles, press the hips into the pad and curl the heels toward your glutes, squeeze, lower slowly. Hips stay down — no arching.',
+  },
+  {
     id: 'leg-extension',
     name: 'Leg Extension',
     muscle: 'Legs',
@@ -1226,7 +1241,7 @@ export const SLOTS: readonly Slot[] = [
   // Leg day extras
   slot('leg-press', 'leg-day', 'Leg press', ['leg-press']),
   slot('rdl', 'leg-day', 'Romanian deadlift', ['barbell-rdl']),
-  slot('hamstring-curl', 'leg-day', 'Hamstring curl', ['hamstring-curl']),
+  slot('hamstring-curl', 'leg-day', 'Hamstring curl', ['hamstring-curl', 'prone-leg-curl']),
   slot('leg-raise', 'leg-day', 'Leg raises', ['leg-extension', 'hanging-leg-raise']),
   slot('split-squat', 'leg-day', 'Bulgarian split squat', ['bulgarian-split-squat']),
   slot('calves', 'leg-day', 'Calf raises', ['machine-calf-raise']),

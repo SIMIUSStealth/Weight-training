@@ -216,6 +216,11 @@ export const GUIDES: Record<string, ExerciseGuide> = {
     url: ace('153/lying-hamstrings-curl'),
     source: ACE,
   },
+  'prone-leg-curl': {
+    about: 'Lying face down on a curl machine, curl your heels toward your glutes. Isolates the hamstrings.',
+    url: ace('153/lying-hamstrings-curl'),
+    source: ACE,
+  },
   'leg-extension': {
     about: 'Seated machine where you straighten your knees against a pad. Isolates the quads.',
     url: ace('183/seated-leg-extension'),
