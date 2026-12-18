@@ -1178,6 +1178,69 @@ a {
 .pick-head + .list-row {
   border-top: 0;
 }
+.pick-sort {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 2px 6px;
+  font-size: 12px;
+}
+.pick-sort > span {
+  color: var(--faint);
+  font-weight: 600;
+  margin-right: 4px;
+}
+.pick-sort button {
+  appearance: none;
+  background: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.pick-sort button.on {
+  background: var(--surface-3);
+  color: var(--text);
+}
+/* how often an exercise has been done, beside its + in the picker */
+.pick-use {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+  min-width: 44px;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.pick-use b {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text);
+}
+.pick-use span {
+  font-size: 11.5px;
+  color: var(--faint);
+}
+
+/* ---------- exercise popularity (Progress → Insights) ---------- */
+
+.pop-row {
+  display: block;
+  width: 100%;
+  background: none;
+  border: 0;
+  color: inherit;
+  text-align: left;
+  padding: 0;
+}
+.pop-row + .pop-row {
+  margin-top: 12px;
+}
+.pop-row .bar {
+  margin-top: 6px;
+}
 
 /* ---------- stretch & easy strength ---------- */
 

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import {
   ALL_EXERCISES,
+  GYM_EXERCISES,
   MUSCLE_ORDER,
   getExercise,
   type ExerciseDef,
@@ -9,7 +10,10 @@ import {
 import { getWeeklyPlan, planExercises } from '../program/plan'
 import {
   exerciseSeries,
+  exerciseUsage,
   formatSeconds,
+  popularity,
+  relativeDay,
   volumeBand,
   weeklyVolume,
   weekStreak,
@@ -276,6 +280,114 @@ function ExercisesPane({ byMuscle }: { byMuscle: Map<Muscle, ExerciseDef[]> }) {
   )
 }
 
+const POPULAR_PREVIEW = 8
+
+/**
+ * Every exercise ranked by how many workouts it's been done in — the
+ * favourites on one end, the neglected (and never-tried) on the other.
+ */
+function PopularityCard() {
+  const sessions = useStore((s) => s.sessions)
+  const openOverlay = useStore((s) => s.openOverlay)
+  const [order, setOrder] = useState<'most' | 'least'>('most')
+  const [showAll, setShowAll] = useState(false)
+
+  const usage = useMemo(() => exerciseUsage(sessions), [sessions])
+  const rows = useMemo(() => {
+    // The current gym catalog, plus anything retired that has history.
+    const ids = [
+      ...GYM_EXERCISES.filter((d) => !d.retired).map((d) => d.id),
+      ...usage.keys(),
+    ]
+    return popularity(ids, usage, order)
+  }, [usage, order])
+
+  const max = Math.max(1, ...rows.map((r) => r.count))
+  const never = rows.filter((r) => r.count === 0).length
+  const shown = showAll ? rows : rows.slice(0, POPULAR_PREVIEW)
+
+  return (
+    <>
+      <div className="eyebrow">Exercise popularity · all time</div>
+      <div className="card">
+        <div style={{ marginBottom: 14 }}>
+          <Segmented
+            value={order}
+            onChange={setOrder}
+            options={[
+              { value: 'most', label: 'Most done' },
+              { value: 'least', label: 'Least done' },
+            ]}
+          />
+        </div>
+        {shown.map((r) => {
+          const def = getExercise(r.exerciseId)
+          const col = muscleColor(def.muscle)
+          return (
+            <button
+              key={r.exerciseId}
+              className="pop-row"
+              onClick={() => openOverlay({ name: 'exercise', exerciseId: r.exerciseId })}
+            >
+              <div className="row between" style={{ gap: 8 }}>
+                <span className="row" style={{ gap: 8, minWidth: 0 }}>
+                  <span
+                    style={{
+                      width: 9,
+                      height: 9,
+                      borderRadius: '50%',
+                      background: col,
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span
+                    style={{
+                      fontWeight: 600,
+                      fontSize: 14,
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    {def.name}
+                  </span>
+                </span>
+                <span
+                  className="tiny"
+                  style={{
+                    flexShrink: 0,
+                    fontWeight: 700,
+                    color: r.count ? 'var(--muted)' : 'var(--faint)',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  {r.count ? `${r.count}× · ${relativeDay(r.lastAt!)}` : 'never'}
+                </span>
+              </div>
+              <div className="bar">
+                <span style={{ width: `${(r.count / max) * 100}%`, background: col }} />
+              </div>
+            </button>
+          )
+        })}
+        {rows.length > POPULAR_PREVIEW && (
+          <button
+            className="btn btn-ghost btn-block"
+            style={{ marginTop: 10 }}
+            onClick={() => setShowAll(!showAll)}
+          >
+            {showAll ? 'Show fewer' : `Show all ${rows.length}`}
+          </button>
+        )}
+        <div className="tiny faint" style={{ marginTop: 10 }}>
+          Workouts each exercise was done in
+          {never > 0 ? ` · ${never} never tried yet` : ''}. Tap one for its history.
+        </div>
+      </div>
+    </>
+  )
+}
+
 function InsightsPane({
   plan,
   byMuscle,
@@ -493,6 +605,8 @@ function InsightsPane({
           that could use more attention.
         </div>
       </div>
+
+      <PopularityCard />
 
       <div className="eyebrow">Strength gains · est. 1RM</div>
       {gains.length === 0 ? (

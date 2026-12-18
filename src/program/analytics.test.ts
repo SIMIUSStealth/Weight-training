@@ -6,6 +6,8 @@ import {
   doneDaysThisWeek,
   weekStreak,
   staleWorkout,
+  exerciseUsage,
+  popularity,
 } from './analytics'
 import { defaultWeeklyPlan } from './plan'
 import type { DayPlan, SessionLog, SetLog } from '../storage/types'
@@ -210,5 +212,62 @@ describe('staleWorkout', () => {
     const unstamped = [{ done: true }, { done: false }]
     expect(staleWorkout(open(unstamped, '2026-11-11T19:00:00Z'), NOW)).toBeNull()
     expect(staleWorkout(open(unstamped, '2026-11-11T09:00:00Z'), NOW)).toMatchObject({ setsDone: 1 })
+  })
+})
+
+describe('exerciseUsage & popularity', () => {
+  const session = (
+    id: string,
+    day: string,
+    exs: { id: string; done: boolean }[],
+    extra: Partial<SessionLog> = {},
+  ): SessionLog => ({
+    id,
+    startedAt: `${day}T10:00:00.000Z`,
+    completedAt: `${day}T11:00:00.000Z`,
+    exercises: exs.map((e) => ({
+      exerciseId: e.id,
+      weightKg: 20,
+      sets: [{ reps: 8, done: e.done }],
+    })),
+    ...extra,
+  })
+
+  const sessions: SessionLog[] = [
+    session('a', '2026-01-05', [
+      { id: 'pull-up', done: true },
+      { id: 'biceps-curl', done: true },
+    ]),
+    session('b', '2026-01-07', [
+      { id: 'pull-up', done: true },
+      { id: 'biceps-curl', done: false }, // skipped: doesn't count
+    ]),
+    // two parts of one split workout count once
+    session('c1', '2026-01-09', [{ id: 'pull-up', done: true }], { groupId: 'g', part: 1 }),
+    session('c2', '2026-01-10', [{ id: 'pull-up', done: true }], { groupId: 'g', part: 2 }),
+    // unfinished: ignored
+    { ...session('d', '2026-01-12', [{ id: 'biceps-curl', done: true }]), completedAt: undefined },
+  ]
+
+  it('counts finished workouts with a set done, and when last', () => {
+    const usage = exerciseUsage(sessions)
+    expect(usage.get('pull-up')).toEqual({ count: 3, lastAt: '2026-01-10T11:00:00.000Z' })
+    expect(usage.get('biceps-curl')).toEqual({ count: 1, lastAt: '2026-01-05T11:00:00.000Z' })
+    expect(usage.has('cable-row')).toBe(false)
+  })
+
+  it('ranks most done first, or never-done first for least', () => {
+    const usage = exerciseUsage(sessions)
+    const ids = ['biceps-curl', 'cable-row', 'pull-up']
+    expect(popularity(ids, usage, 'most').map((r) => [r.exerciseId, r.count])).toEqual([
+      ['pull-up', 3],
+      ['biceps-curl', 1],
+      ['cable-row', 0],
+    ])
+    expect(popularity(ids, usage, 'least').map((r) => r.exerciseId)).toEqual([
+      'cable-row',
+      'biceps-curl',
+      'pull-up',
+    ])
   })
 })

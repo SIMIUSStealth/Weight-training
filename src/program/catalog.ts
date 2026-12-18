@@ -72,20 +72,23 @@ export interface PickerGroup {
 /**
  * The picker's contents: entries matching the search (and the muscle filter,
  * when one is on), grouped by muscle in the app's usual order and sorted by
- * name within each. Muscles with nothing to show are left out.
+ * name within each — or, given how often each exercise has been done, most
+ * done first. Muscles with nothing to show are left out.
  */
 export function pickerGroups(
   entries: PickerEntry[],
   query = '',
   muscle: Muscle | null = null,
+  timesDone?: ReadonlyMap<string, { count: number }>,
 ): PickerGroup[] {
   const hits = entries.filter(
     (e) => (!muscle || e.def.muscle === muscle) && matchesSearch(e, query),
   )
+  const count = (e: PickerEntry) => timesDone?.get(e.def.id)?.count ?? 0
   return MUSCLE_ORDER.map((m) => ({
     muscle: m,
     entries: hits
       .filter((e) => e.def.muscle === m)
-      .sort((a, b) => a.def.name.localeCompare(b.def.name)),
+      .sort((a, b) => count(b) - count(a) || a.def.name.localeCompare(b.def.name)),
   })).filter((g) => g.entries.length > 0)
 }

@@ -124,6 +124,67 @@ export function overview(sessions: SessionLog[]): OverviewStats {
   }
 }
 
+// ---------- how often each exercise gets done ----------
+
+export interface ExerciseUsage {
+  /** Workouts it was trained in (at least one set done; split parts count once). */
+  count: number
+  /** ISO date-time of the most recent of those. */
+  lastAt: string
+}
+
+/** How many finished workouts each exercise was done in, and when last. */
+export function exerciseUsage(sessions: SessionLog[]): Map<string, ExerciseUsage> {
+  const groups = new Map<string, Set<string>>()
+  const out = new Map<string, ExerciseUsage>()
+  for (const s of sessions) {
+    if (!s.completedAt) continue
+    for (const ex of s.exercises) {
+      if (!ex.sets.some((x) => x.done)) continue
+      const seen = groups.get(ex.exerciseId) ?? new Set<string>()
+      groups.set(ex.exerciseId, seen)
+      const prev = out.get(ex.exerciseId)
+      const isNew = !seen.has(groupKey(s))
+      seen.add(groupKey(s))
+      out.set(ex.exerciseId, {
+        count: (prev?.count ?? 0) + (isNew ? 1 : 0),
+        lastAt: prev && prev.lastAt > s.completedAt ? prev.lastAt : s.completedAt,
+      })
+    }
+  }
+  return out
+}
+
+export interface PopularityRow extends Partial<ExerciseUsage> {
+  exerciseId: string
+  count: number
+}
+
+/**
+ * Exercises ranked by how often they're done. 'most': highest count first,
+ * ties to the most recently done. 'least': never-done first, then lowest
+ * count, ties to the longest ago. Name breaks any remaining tie.
+ */
+export function popularity(
+  exerciseIds: readonly string[],
+  usage: Map<string, ExerciseUsage>,
+  order: 'most' | 'least' = 'most',
+): PopularityRow[] {
+  const rows: PopularityRow[] = [...new Set(exerciseIds)].map((id) => ({
+    exerciseId: id,
+    count: usage.get(id)?.count ?? 0,
+    lastAt: usage.get(id)?.lastAt,
+  }))
+  const dir = order === 'most' ? -1 : 1
+  return rows.sort((a, b) => {
+    if (a.count !== b.count) return dir * (a.count - b.count)
+    const la = a.lastAt ?? ''
+    const lb = b.lastAt ?? ''
+    if (la !== lb) return dir * (la < lb ? -1 : 1)
+    return getExercise(a.exerciseId).name.localeCompare(getExercise(b.exerciseId).name)
+  })
+}
+
 // ---------- weekly training volume per muscle ----------
 
 export interface MuscleVolume {

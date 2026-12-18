@@ -2,6 +2,7 @@
 // swapping the current one, and the finish prompt.
 
 import { Fragment, useEffect, useMemo, useState } from 'react'
+import { exerciseUsage, relativeDay } from '../../program/analytics'
 import { addableToWorkout, pickerGroups } from '../../program/catalog'
 import {
   blockFor,
@@ -132,19 +133,46 @@ function useKeyboardInset(): number {
   return inset
 }
 
+type PickSort = 'popular' | 'name'
+const PICK_SORT_KEY = 'iron-ladder.pick-sort'
+
+/** The picker's last sort, remembered on this device (default: most done). */
+function readPickSort(): PickSort {
+  try {
+    return localStorage.getItem(PICK_SORT_KEY) === 'name' ? 'name' : 'popular'
+  } catch {
+    return 'popular'
+  }
+}
+
 /**
  * Pick an exercise to add: every exercise not yet in the workout, grouped by
- * muscle, with a search box and a muscle filter.
+ * muscle, with a search box, a muscle filter, and how often each has been
+ * done — sorted most done first, or A–Z.
  */
 export function AddSheet({ exercises, onClose }: { exercises: ExerciseLog[]; onClose: () => void }) {
   const addToSession = useStore((s) => s.addToSession)
+  const sessions = useStore((s) => s.sessions)
   const [query, setQuery] = useState('')
   const [muscle, setMuscle] = useState<Muscle | null>(null)
+  const [sort, setSort] = useState<PickSort>(readPickSort)
   const keyboard = useKeyboardInset()
 
+  const usage = useMemo(() => exerciseUsage(sessions), [sessions])
   const all = useMemo(() => addableToWorkout(exercises), [exercises])
   const muscles = useMemo(() => pickerGroups(all).map((g) => g.muscle), [all])
-  const groups = useMemo(() => pickerGroups(all, query, muscle), [all, query, muscle])
+  const groups = useMemo(
+    () => pickerGroups(all, query, muscle, sort === 'popular' ? usage : undefined),
+    [all, query, muscle, sort, usage],
+  )
+  const changeSort = (next: PickSort) => {
+    setSort(next)
+    try {
+      localStorage.setItem(PICK_SORT_KEY, next)
+    } catch {
+      // private mode: the choice just doesn't stick
+    }
+  }
 
   return (
     <Modal title="Add to this workout" onClose={onClose}>
@@ -189,6 +217,24 @@ export function AddSheet({ exercises, onClose }: { exercises: ExerciseLog[]; onC
           </button>
         ))}
       </div>
+      <div className="pick-sort" role="group" aria-label="sort exercises">
+        <span>Sort</span>
+        {(
+          [
+            ['popular', 'Most done'],
+            ['name', 'A–Z'],
+          ] as const
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            aria-pressed={sort === value}
+            className={sort === value ? 'on' : ''}
+            onClick={() => changeSort(value)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       {/* a fixed height, so the sheet doesn't jump as the results narrow */}
       <div className="pick-list" style={{ paddingBottom: keyboard }}>
         {groups.length === 0 ? (
@@ -210,25 +256,43 @@ export function AddSheet({ exercises, onClose }: { exercises: ExerciseLog[]; onC
                 {g.muscle}
                 <span className="count">{g.entries.length}</span>
               </div>
-              {g.entries.map(({ def: d, slot }) => (
-                <button
-                  key={d.id}
-                  className="list-row"
-                  style={rowButton}
-                  onClick={() => {
-                    addToSession(d.id, slot.id)
-                    onClose()
-                  }}
-                >
-                  <div className="grow">
-                    <div style={{ fontWeight: 700 }}>{d.name}</div>
-                    <div className="tiny faint">
-                      {setScheme(effectiveDef(d, slot.id))} · {slot.label}
+              {g.entries.map(({ def: d, slot }) => {
+                const use = usage.get(d.id)
+                return (
+                  <button
+                    key={d.id}
+                    className="list-row"
+                    style={rowButton}
+                    onClick={() => {
+                      addToSession(d.id, slot.id)
+                      onClose()
+                    }}
+                  >
+                    <div className="grow">
+                      <div style={{ fontWeight: 700 }}>{d.name}</div>
+                      <div className="tiny faint">
+                        {setScheme(effectiveDef(d, slot.id))} · {slot.label}
+                      </div>
                     </div>
-                  </div>
-                  <Plus size={16} className="faint" />
-                </button>
-              ))}
+                    <div
+                      className={'pick-use' + (use ? '' : ' never')}
+                      aria-label={
+                        use ? `done ${use.count} times, last ${relativeDay(use.lastAt)}` : 'never done'
+                      }
+                    >
+                      {use ? (
+                        <>
+                          <b>{use.count}×</b>
+                          <span>{relativeDay(use.lastAt)}</span>
+                        </>
+                      ) : (
+                        <span>never</span>
+                      )}
+                    </div>
+                    <Plus size={16} className="faint" />
+                  </button>
+                )
+              })}
             </div>
           ))
         )}

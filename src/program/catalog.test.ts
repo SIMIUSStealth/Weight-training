@@ -80,4 +80,16 @@ describe('pickerGroups', () => {
     expect(curls).toEqual(['Biceps Curl', 'Zottman Curl'])
     expect(pickerGroups(list, 'curl', 'Chest')).toEqual([])
   })
+
+  it('puts the most-done first when given how often each was done', () => {
+    const done = new Map([
+      ['zottman-curl', { count: 5 }],
+      ['biceps-curl', { count: 2 }],
+    ])
+    const arms = pickerGroups(list, '', 'Arms', done)[0].entries.map((e) => e.def.id)
+    expect(arms.slice(0, 2)).toEqual(['zottman-curl', 'biceps-curl'])
+    // the never-done keep A–Z order after them
+    const rest = pickerGroups(list, '', 'Arms', done)[0].entries.slice(2)
+    expect(rest).toEqual([...rest].sort((a, b) => a.def.name.localeCompare(b.def.name)))
+  })
 })

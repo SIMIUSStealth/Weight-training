@@ -30,8 +30,9 @@ single-dumbbell home program is retired but its history is kept:
   effort chip logs a set in one tap, and added sets and changed loads carry
   over to next time. Notes per exercise, a warm-up ramp, plates per side.
 - **Tracking** — per-exercise charts (work, top set, estimated 1RM), a month
-  calendar with a recap, editable session history, and bodyweight / protein /
-  sleep logging (the "raw materials").
+  calendar with a recap, editable session history, how often each exercise
+  gets done (most/least popular), and bodyweight / protein / sleep logging
+  (the "raw materials").
 - **Stretch** — an untracked library of easy stretches and no-kit strength
   moves (sore knee, hips, back and shoulders), each with a worked example.
 - **Yours, offline, portable** — IndexedDB storage, no account, plus one-tap
