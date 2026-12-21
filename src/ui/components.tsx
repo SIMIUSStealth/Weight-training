@@ -13,6 +13,7 @@ const MUSCLE_COLOR: Record<Muscle, string> = {
   Legs: 'var(--legs)',
   Core: 'var(--core)',
   Forearms: 'var(--forearms)',
+  Other: 'var(--faint)',
 }
 
 export function MuscleChip({ muscle }: { muscle: Muscle }) {

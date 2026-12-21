@@ -102,7 +102,7 @@ export function liftStatusFor(
   now: Date = new Date(),
   increments: Increments = DEFAULT_INCREMENTS,
 ): LiftStatus | null {
-  if (def.kind !== 'reps') return null
+  if (def.kind !== 'reps' || def.equipment === 'unknown') return null
   const completed = chronological(sessions)
   const lifts: LiftSession[] = []
   for (const s of completed) {

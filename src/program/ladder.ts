@@ -24,6 +24,8 @@ export type Equipment =
   | 'home-dumbbell'
   /** No load at all — timed holds, bodyweight-only progressions. */
   | 'none'
+  /** An exercise this build doesn't know: its loads are shown as logged, never advised on. */
+  | 'unknown'
 
 /** Step sizes that vary between gyms (kg). */
 export interface Increments {
@@ -180,6 +182,8 @@ export function ladderFor(
       return DUMBBELL_LADDER_KG
     case 'none':
       return [0]
+    case 'unknown':
+      return steps(-ASSIST_MAX_KG, 400, 2.5)
   }
 }
 
@@ -297,7 +301,7 @@ export function warmupSets(
   workingKg: number,
   increments: Increments = DEFAULT_INCREMENTS,
 ): WarmupSet[] {
-  if (equipment === 'none' || isRelativeLoad(equipment)) return []
+  if (equipment === 'none' || equipment === 'unknown' || isRelativeLoad(equipment)) return []
   const ladder = ladderFor(equipment, increments)
   const out: WarmupSet[] = []
   for (const [fraction, reps] of RAMP) {

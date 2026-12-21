@@ -17,7 +17,7 @@
 import { HOME_EXERCISES } from './home-exercises'
 import type { Equipment } from './ladder'
 
-export type Muscle = 'Chest' | 'Back' | 'Shoulders' | 'Arms' | 'Legs' | 'Core' | 'Forearms'
+export type Muscle = 'Chest' | 'Back' | 'Shoulders' | 'Arms' | 'Legs' | 'Core' | 'Forearms' | 'Other'
 
 export type ExerciseKind = 'reps' | 'time'
 
@@ -1066,13 +1066,40 @@ export const EXERCISES_BY_ID: Record<string, ExerciseDef> = Object.fromEntries(
   ALL_EXERCISES.map((e) => [e.id, e]),
 )
 
+const unknownCache = new Map<string, ExerciseDef>()
+
+/**
+ * An exercise by id. One this build doesn't know (a backup from a newer
+ * version) gets a stand-in, so its history still shows and goes into the next
+ * backup: named after its id, never offered, and with no target or advice.
+ */
 export function getExercise(id: string): ExerciseDef {
-  const def = EXERCISES_BY_ID[id]
-  if (!def) throw new Error(`Unknown exercise: ${id}`)
+  const known = EXERCISES_BY_ID[id] ?? unknownCache.get(id)
+  if (known) return known
+  const words = id.replace(/[-_]+/g, ' ').trim()
+  const def: ExerciseDef = {
+    id,
+    name: words ? words[0].toUpperCase() + words.slice(1) : 'Unknown exercise',
+    muscle: 'Other',
+    slot: '',
+    sets: 3,
+    kind: 'reps',
+    repMin: 1,
+    repMax: Infinity,
+    equipment: 'unknown',
+    startWeightKg: 0,
+    perArm: false,
+    formCue: 'This version of the app doesn’t know this exercise. Your sets are kept.',
+    retired: true,
+  }
+  unknownCache.set(id, def)
   return def
 }
 
-/** Display order of muscle groups (Forearms only appears in home-era history). */
+/**
+ * Display order of muscle groups (Forearms only appears in home-era history,
+ * Other in exercises this build doesn't know).
+ */
 export const MUSCLE_ORDER: Muscle[] = [
   'Chest',
   'Back',
@@ -1081,6 +1108,7 @@ export const MUSCLE_ORDER: Muscle[] = [
   'Legs',
   'Core',
   'Forearms',
+  'Other',
 ]
 
 // ---------- slots (swap groups), in routine order ----------
@@ -1343,6 +1371,7 @@ export function effectiveDef(def: ExerciseDef, slotId?: string): ExerciseDef {
 
 /** The rep target: a range ("8–12") or a fixed count ("8"). */
 export function repTarget(def: ExerciseDef): string {
+  if (def.repMax === Infinity) return 'any'
   return def.repMin === def.repMax ? `${def.repMax}` : `${def.repMin}–${def.repMax}`
 }
 

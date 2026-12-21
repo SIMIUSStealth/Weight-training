@@ -285,7 +285,7 @@ export function computeRecommendation(
         def.kind === 'time'
           ? `Hold ${targetSeconds}s × ${def.sets}`
           : `${repTarget(def)} reps × ${def.sets}`,
-      coach: loaded
+      coach: def.equipment === 'unknown' ? undefined : loaded
         ? 'First time on this one — the starting load is an estimate. If it’s clearly too light or heavy, adjust it; the system self-corrects within a session or two.'
         : 'First time on this one — find a range of motion you can control and log what you get.',
     }
@@ -369,6 +369,7 @@ export function computeRecommendation(
   let headline: string
   let coach: string | undefined
   const beat = lastSets.join(' · ')
+  if (def.equipment === 'unknown') justLeveledUp = false // nothing to climb by
 
   if (def.kind === 'time' && loaded) {
     headline = `${load} · ${targetSeconds}s × ${def.sets}`
