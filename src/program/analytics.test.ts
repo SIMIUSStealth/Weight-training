@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import {
   completedWeekdaysInWeek,
   overview,
@@ -11,6 +11,10 @@ import {
   staleWorkout,
   exerciseUsage,
   popularity,
+  exerciseSeries,
+  relativeDay,
+  planDoneLine,
+  formatDay,
 } from './analytics'
 import { defaultWeeklyPlan } from './plan'
 import type { DayPlan, SessionLog, SetLog } from '../storage/types'
@@ -305,8 +309,8 @@ describe('exerciseUsage & popularity', () => {
 
   it('counts finished workouts with a set done, and when last', () => {
     const usage = exerciseUsage(sessions)
-    expect(usage.get('pull-up')).toEqual({ count: 3, lastAt: '2026-01-10T11:00:00.000Z' })
-    expect(usage.get('biceps-curl')).toEqual({ count: 1, lastAt: '2026-01-05T11:00:00.000Z' })
+    expect(usage.get('pull-up')).toEqual({ count: 3, lastAt: '2026-01-10T10:00:00.000Z' })
+    expect(usage.get('biceps-curl')).toEqual({ count: 1, lastAt: '2026-01-05T10:00:00.000Z' })
     expect(usage.has('cable-row')).toBe(false)
   })
 
@@ -323,5 +327,53 @@ describe('exerciseUsage & popularity', () => {
       'biceps-curl',
       'pull-up',
     ])
+  })
+})
+
+describe('every planned day done', () => {
+  it('claims the streak only once the goal is reached', () => {
+    expect(planDoneLine(3, 3, 3)).toContain('the streak is yours')
+    expect(planDoneLine(3, 4, 3)).toContain('Week complete')
+    expect(planDoneLine(3, 3, 5)).toBe(
+      'All 3 planned days are done. 2 more workouts this week reach your goal of 5.',
+    )
+    expect(planDoneLine(1, 1, 2)).toBe(
+      'Your planned day is done. 1 more workout this week reaches your goal of 2.',
+    )
+  })
+})
+
+describe('dates in words', () => {
+  const at = (iso: string) => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(iso))
+  }
+  afterEach(() => vi.useRealTimers())
+
+  it('says the year once it is not this one', () => {
+    at('2026-12-21T12:00:00')
+    expect(relativeDay(new Date(2025, 11, 20, 18).toISOString())).toContain('2025')
+    expect(relativeDay(new Date(2026, 10, 20, 18).toISOString())).not.toContain('2026')
+    expect(formatDay(new Date(2025, 11, 20), { weekday: 'short', day: 'numeric', month: 'short' })).toContain('2025')
+    // Days ago in the new year: a relative day needs none, a date does.
+    at('2027-01-03T12:00:00')
+    expect(relativeDay(new Date(2026, 11, 31, 18).toISOString())).toBe('3d ago')
+    expect(relativeDay(new Date(2026, 11, 20, 18).toISOString())).toContain('2026')
+  })
+
+  it('dates a workout that ran past midnight by the day it was started', () => {
+    at('2026-12-21T12:00:00')
+    const start = new Date(2026, 11, 19, 23, 30)
+    const s: SessionLog = {
+      id: 'late',
+      startedAt: start.toISOString(),
+      completedAt: new Date(2026, 11, 20, 0, 20).toISOString(),
+      exercises: [{ exerciseId: 'bench-press', weightKg: 40, sets: doneSets(3) }],
+    }
+    const stats = overview([s])
+    expect(stats.lastSessionAt).toBe(start.toISOString())
+    expect(stats.daysSinceLast).toBe(2)
+    expect(exerciseUsage([s]).get('bench-press')!.lastAt).toBe(start.toISOString())
+    expect(exerciseSeries('bench-press', [s])[0].date).toBe(start.toISOString())
   })
 })

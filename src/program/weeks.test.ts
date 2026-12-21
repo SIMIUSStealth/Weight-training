@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   addWeeks,
   calendarDays,
+  firstWeek,
   localDateKey,
   startOfWeek,
   workoutDates,
@@ -65,6 +66,16 @@ for (const zone of ['UTC', 'America/New_York', 'Pacific/Auckland', 'America/Sant
         }
         expect(startOfWeek(next).getTime()).toBe(next.getTime())
         monday = next
+      }
+    })
+
+    it('starts the log in the week of the first workout, however late on Sunday', () => {
+      expect(firstWeek([])).toBeNull()
+      for (let w = 0; w < 52; w++) {
+        const monday = new Date(2026, 0, 5 + 7 * w)
+        const late = sess('late', new Date(2026, 0, 11 + 7 * w, 23, 55)) // ends on Monday
+        const next = sess('next', new Date(2026, 0, 14 + 7 * w, 18))
+        expect(firstWeek([next, late])!.getTime()).toBe(monday.getTime())
       }
     })
 

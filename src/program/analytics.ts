@@ -21,7 +21,7 @@ import { DEFAULT_SETTINGS, type DayPlan, type SessionLog } from '../storage/type
 export { groupKey, startOfWeek }
 
 export interface ExercisePoint {
-  /** ISO date-time of the session. */
+  /** ISO date-time the session was started. */
   date: string
   weightKg: number
   /** Best set: reps, or seconds for the plank. */
@@ -55,7 +55,7 @@ export function exerciseSeries(
   const oneRM = tracksOneRM(def)
   return sessions
     .filter((s) => s.completedAt)
-    .sort((a, b) => (a.completedAt! < b.completedAt! ? -1 : 1))
+    .sort((a, b) => trainedAt(a).getTime() - trainedAt(b).getTime())
     .map((s): ExercisePoint | null => {
       const log = s.exercises.find((e) => e.exerciseId === exerciseId)
       if (!log) return null
@@ -68,7 +68,7 @@ export function exerciseSeries(
       const load =
         isTime || repsOnly ? total : vals.reduce((sum, v, i) => sum + v * loads[i], 0)
       return {
-        date: s.completedAt!,
+        date: trainedAt(s).toISOString(),
         weightKg: log.weightKg,
         best,
         total,
@@ -95,16 +95,16 @@ export interface OverviewStats {
   totalWorkouts: number
   /** Distinct logical workouts of this week, by the day each was started. */
   thisWeek: number
+  /** ISO date-time the latest session was started. */
   lastSessionAt: string | null
   daysSinceLast: number | null
 }
 
 export function overview(sessions: SessionLog[]): OverviewStats {
-  const completed = sessions
-    .filter((s) => s.completedAt)
-    .sort((a, b) => (a.completedAt! < b.completedAt! ? 1 : -1))
+  const completed = sessions.filter((s) => s.completedAt)
   const allGroups = new Set(completed.map(groupKey))
-  const lastSessionAt = completed[0]?.completedAt ?? null
+  const last = Math.max(...completed.map((s) => trainedAt(s).getTime()))
+  const lastSessionAt = completed.length ? new Date(last).toISOString() : null
   const daysSinceLast = lastSessionAt ? calendarDaysAgo(lastSessionAt) : null
   return {
     totalWorkouts: allGroups.size,
@@ -119,7 +119,7 @@ export function overview(sessions: SessionLog[]): OverviewStats {
 export interface ExerciseUsage {
   /** Workouts it was trained in (at least one set done; split parts count once). */
   count: number
-  /** ISO date-time of the most recent of those. */
+  /** ISO date-time the most recent of those was started. */
   lastAt: string
 }
 
@@ -129,6 +129,7 @@ export function exerciseUsage(sessions: SessionLog[]): Map<string, ExerciseUsage
   const out = new Map<string, ExerciseUsage>()
   for (const s of sessions) {
     if (!s.completedAt) continue
+    const at = trainedAt(s).toISOString()
     for (const ex of s.exercises) {
       if (!ex.sets.some((x) => x.done)) continue
       const seen = groups.get(ex.exerciseId) ?? new Set<string>()
@@ -138,7 +139,7 @@ export function exerciseUsage(sessions: SessionLog[]): Map<string, ExerciseUsage
       seen.add(groupKey(s))
       out.set(ex.exerciseId, {
         count: (prev?.count ?? 0) + (isNew ? 1 : 0),
-        lastAt: prev && prev.lastAt > s.completedAt ? prev.lastAt : s.completedAt,
+        lastAt: prev && prev.lastAt > at ? prev.lastAt : at,
       })
     }
   }
@@ -297,6 +298,18 @@ export function doneDaysThisWeek(sessions: SessionLog[]): number {
   return completedWeekdaysThisWeek(sessions).size
 }
 
+/**
+ * What to say once every planned day is done: the week and its streak are only
+ * won at the goal, which can be set higher than the plan.
+ */
+export function planDoneLine(planned: number, thisWeek: number, goal: number): string {
+  const left = goal - thisWeek
+  if (left <= 0) return `Week complete — all ${planned} days done. Rest and grow; the streak is yours. 💪`
+  const days = planned === 1 ? 'Your planned day is' : `All ${planned} planned days are`
+  const more = left === 1 ? '1 more workout this week reaches' : `${left} more workouts this week reach`
+  return `${days} done. ${more} your goal of ${goal}.`
+}
+
 /** Format seconds as e.g. "1:05" or "45s". */
 export function formatSeconds(total: number): string {
   if (total < 60) return `${total}s`
@@ -305,16 +318,23 @@ export function formatSeconds(total: number): string {
   return `${m}:${String(s).padStart(2, '0')}`
 }
 
-/** A short relative-date label, e.g. "today", "2d ago", "3 Jun". */
+/** A date as the app writes it: "16 Dec", with the year once it isn't this one. */
+export function formatDay(
+  t: Date | number | string,
+  parts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' },
+): string {
+  const d = new Date(t)
+  const thisYear = d.getFullYear() === new Date().getFullYear()
+  return d.toLocaleDateString(undefined, thisYear ? parts : { ...parts, year: 'numeric' })
+}
+
+/** A short relative-date label, e.g. "today", "2d ago", "3 Jun", "3 Jun 2025". */
 export function relativeDay(iso: string): string {
   const days = calendarDaysAgo(iso)
   if (days <= 0) return 'today'
   if (days === 1) return 'yesterday'
   if (days < 7) return `${days}d ago`
-  return new Date(iso).toLocaleDateString(undefined, {
-    day: 'numeric',
-    month: 'short',
-  })
+  return formatDay(iso)
 }
 
 // ---------- a workout left open ----------

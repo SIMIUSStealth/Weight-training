@@ -254,6 +254,10 @@ describe('store: moving from the home program to the gym', () => {
     expect(migrateSettings(next)).toBe(next)
   })
 
+  it('fills in the rest time a backup came without', () => {
+    expect(migrateSettings({} as Settings).restSeconds).toBe(90)
+  })
+
   it('restores a home-era backup: history kept, gym week installed, training goes on', async () => {
     const homeSession = {
       id: 'home-1',

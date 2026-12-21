@@ -63,6 +63,7 @@ export default function App() {
           <button
             key={id}
             className={'nav-btn' + (tab === id ? ' active' : '')}
+            aria-current={tab === id ? 'page' : undefined}
             onClick={() => setTab(id)}
           >
             <Icon size={22} />

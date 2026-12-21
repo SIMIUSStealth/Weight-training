@@ -377,6 +377,10 @@ export function migrateSettings(settings: Settings): Settings {
     plan[2] = { blocks: ['session-b'] }
     next = { ...next, weeklyPlan: plan }
   }
+  // A backup may come without its settings filled in.
+  if (typeof next.restSeconds !== 'number') {
+    next = { ...next, restSeconds: DEFAULT_SETTINGS.restSeconds }
+  }
   if ((next.version ?? 1) < SETTINGS_VERSION) next = { ...next, version: SETTINGS_VERSION }
   return next
 }

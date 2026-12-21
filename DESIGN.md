@@ -38,7 +38,7 @@ is used mid-set, so legibility and big tap targets beat decoration.
 | `--faint` | `#616c7a` | tertiary text, icons-at-rest (≥4.7:1 on `--bg`, `--surface`, `--surface-2`) |
 | `--accent` | `#f5a623` | amber **fill** only (primary buttons, progress) |
 | `--accent-press` | `#e0930f` | pressed amber fill |
-| `--accent-ink` | `#b4530a` | amber **text/icons** on white (legible) |
+| `--accent-ink` | `#b05109` | amber **text/icons** (≥4.6:1 on `--bg`, `--surface`, `--surface-2`) |
 | `--accent-dim` | `#fef4e4` | amber surfaces (stall notes, "Rest over") |
 | `--on-accent` | `#2a1505` | text on amber fill |
 | `--success` | `#0e7a40` | level-ups, positive (≥4.7:1 as text, and under white) |
@@ -81,6 +81,9 @@ history only).
   so two of these layers never overlap.
 - **Sheets:** always `Modal` (labelled dialog, focus kept inside, Escape closes).
   Anything that deletes logged sets asks first and says what is lost.
+- **Full-screen pages:** always `Overlay` (takes focus, makes the page it covers
+  inert, gives focus back; Escape = the back button, never for an open edit or a
+  workout).
 - **Rest bar:** white while counting down; at zero `--accent-dim` with
   `--accent-ink` text, counting up until the next set or Dismiss.
 - **Inputs/steppers:** `--surface-2`, focus ring = `--accent`.

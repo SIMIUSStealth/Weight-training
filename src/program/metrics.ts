@@ -109,7 +109,7 @@ export function liftStatusFor(
     const log = s.exercises.find((e) => e.exerciseId === def.id && e.sets.some((x) => x.done))
     if (!log) continue
     lifts.push({
-      at: new Date(s.completedAt!),
+      at: trainedAt(s),
       log,
       reps: workingSets(log).map((x) => x.reps ?? 0).sort((a, b) => b - a),
       sets: log.slot ? effectiveDef(getExercise(def.id), log.slot).sets : def.sets,
@@ -127,7 +127,7 @@ export function liftStatusFor(
   const before = lifts[start - 1]
 
   // Was there a break between two dates of this lift?
-  const trained = completed.map((s) => new Date(s.completedAt!))
+  const trained = completed.map(trainedAt)
   const isBreak = (from: Date, to: Date): boolean => {
     const days = calendarDays(from, to)
     if (days < BREAK_DAYS) return false
@@ -335,7 +335,7 @@ export function strengthTrend(
         if (est > 0) y = Math.max(y ?? 0, est)
       }
     }
-    if (y !== undefined) out.points.push({ t: Date.parse(s.completedAt!), y })
+    if (y !== undefined) out.points.push({ t: trainedAt(s).getTime(), y })
   }
 
   const n = out.points.length
