@@ -2,8 +2,10 @@
 // each read the same way everywhere: decimals with a comma (as on the plates),
 // thousands with a space — never a comma that means both.
 
-import type { ExerciseDef } from '../program/exercises'
+import { formatSeconds } from '../program/analytics'
+import { getExercise, type ExerciseDef } from '../program/exercises'
 import { formatKg, formatLoad, isRelativeLoad } from '../program/ladder'
+import { collectBests } from '../program/records'
 import type { PRRecord, SessionLog } from '../storage/types'
 
 const GAP = '\u00a0' // a space that never breaks the number over two lines
@@ -66,11 +68,6 @@ export function shortDate(t: number | string): string {
   })
 }
 
-/** Lifts a session set a record on — one per lift, however many ways it counted. */
-export function recordLifts(session: SessionLog): number {
-  return new Set((session.prs ?? []).map((p) => p.exerciseId)).size
-}
-
 const KIND_ORDER: PRRecord['kind'][] = ['onerm', 'hold', 'reps']
 
 /** The one record worth telling per lift: strength first, else the most reps. */
@@ -85,4 +82,26 @@ export function topRecords(prs: PRRecord[]): PRRecord[] {
     if (better) best.set(pr.exerciseId, pr)
   }
   return [...best.values()]
+}
+
+/** A record in words. `prior` is the log before the session that set it. */
+export function recordLabel(pr: PRRecord, prior: SessionLog[]): string {
+  if (pr.kind === 'hold') return `${formatSeconds(pr.value)} — longest set yet`
+  const def = getExercise(pr.exerciseId)
+  const kg = pr.weightKg ?? 0
+  if (pr.kind === 'reps') {
+    const set = `${pr.value} reps at ${formatLoad(def.equipment, kg)}`
+    // Less help, or more on the belt, than ever is stored as reps at that load:
+    // the load is the news, not the reps.
+    const before = collectBests(def.id, prior).topSet
+    if (isRelativeLoad(def.equipment) && before && kg > before.weightKg + 1e-9) {
+      if (kg < 0) return `${set} — your least assistance yet`
+      return kg > 0 ? `${set} — the most weight you have added` : `${set} — your first without assistance`
+    }
+    return `${set} — most ever at this load`
+  }
+  const set = `${pr.reps ?? ''} × ${formatKg(kg)}`
+  return trendOnly(def)
+    ? `${set} — your best set yet`
+    : `${set} — best estimated max yet (${formatEstimate(pr.value)})`
 }

@@ -43,7 +43,7 @@ is used mid-set, so legibility and big tap targets beat decoration.
 | `--on-accent` | `#2a1505` | text on amber fill |
 | `--success` | `#0e7a40` | level-ups, positive (≥4.7:1 as text, and under white) |
 | `--success-dim` | `#e6f5ec` | success surfaces |
-| `--danger` | `#d92d20` | destructive |
+| `--danger` | `#cf291d` | destructive (≥4.6:1 on `--bg`, `--surface`, `--surface-2`) |
 | `--info` | `#2563eb` | informational |
 
 Muscle dots: chest `#ef4444`, back `#3b82f6`, shoulders `#f59e0b`,

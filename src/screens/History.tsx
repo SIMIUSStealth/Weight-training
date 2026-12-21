@@ -10,7 +10,8 @@ import { sessionTitle } from '../program/plan'
 import { sessionVolumeKg } from '../program/sets'
 import { useStore } from '../store/useStore'
 import { Sparkline } from '../ui/charts'
-import { formatCount, formatDecimal, formatTotal, recordLifts } from '../ui/format'
+import { recordCount } from '../program/records'
+import { formatCount, formatDecimal, formatTotal } from '../ui/format'
 import { BodyModal, todayKey } from '../ui/BodyModal'
 import { EmptyState } from '../ui/components'
 import {
@@ -58,7 +59,7 @@ export function History() {
     [sessions, month],
   )
   const recap = useMemo(() => monthRecap(sessions, month.year, month.month), [sessions, month])
-  const records = useMemo(() => inMonth.reduce((n, s) => n + recordLifts(s), 0), [inMonth])
+  const records = useMemo(() => inMonth.reduce((n, s) => n + recordCount(s), 0), [inMonth])
   const weeks = useMemo(() => calendarWeeks(month.year, month.month), [month])
 
   const now = new Date()
@@ -170,7 +171,7 @@ export function History() {
       ) : (
         inMonth.map((s) => {
           const levelUps = s.exercises.filter((e) => e.leveledUp).length
-          const records = recordLifts(s)
+          const records = recordCount(s)
           const names = s.exercises
             .filter((e) => e.sets.some((x) => x.done))
             .map((e) => getExercise(e.exerciseId).name)

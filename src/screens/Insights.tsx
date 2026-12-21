@@ -1,20 +1,19 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { GYM_EXERCISES, getExercise } from '../program/exercises'
 import { exerciseUsage, popularity, relativeDay, weeklyVolume } from '../program/analytics'
-import { lifetimeStats, weeklyVolumeSeries } from '../program/insights'
+import { lifetimeStats, urgencies, weeklyVolumeSeries, type Urgency } from '../program/insights'
 import {
   consistency,
-  liftStatus,
   muscleWork,
   strengthTrend,
-  type LiftStatus,
   type MuscleGroup,
   type MuscleWork,
   type MuscleWorkReport,
   type StrengthTrend,
   type VolumeLevel,
 } from '../program/metrics'
-import { planExercises, planSlotFor } from '../program/plan'
+import { planExercises } from '../program/plan'
+import { recordCount } from '../program/records'
 import { useStore } from '../store/useStore'
 import { BarChart, Sparkline, WeekBars } from '../ui/charts'
 import { Coach, Segmented, muscleColor } from '../ui/components'
@@ -25,7 +24,6 @@ import {
   formatEstimate,
   formatLoadChange,
   formatTotal,
-  recordLifts,
   shortDate,
   trendOnly,
 } from '../ui/format'
@@ -48,18 +46,25 @@ function Question({ title, children }: { title: string; children?: ReactNode }) 
 export function Insights({ plan }: { plan: DayPlan[] }) {
   const sessions = useStore((s) => s.sessions)
   const settings = useStore((s) => s.settings)
+  const progress = useStore((s) => s.progress)
   const done = useMemo(() => sessions.filter((s) => s.completedAt), [sessions])
 
   const planIds = useMemo(
     () => planExercises(plan, settings.program).map((d) => d.id),
     [plan, settings.program],
   )
-  const stuck = useMemo(
+  const alerts = useMemo(
     () =>
-      planIds
-        .map((id) => liftStatus(id, sessions, planSlotFor(id, plan, settings.program)?.id))
-        .filter((s): s is LiftStatus => s?.state === 'stuck'),
-    [planIds, sessions, plan, settings.program],
+      urgencies(
+        plan,
+        sessions,
+        progress,
+        planIds,
+        new Date(),
+        settings.program,
+        settings.weeklyGoals,
+      ),
+    [plan, sessions, progress, planIds, settings.program, settings.weeklyGoals],
   )
   const trends = useMemo(() => recentTrends(done), [done])
   const work = useMemo(
@@ -88,7 +93,7 @@ export function Insights({ plan }: { plan: DayPlan[] }) {
 
   return (
     <>
-      <NeedsAttention stuck={stuck} judging={trends.some((t) => t.points.length >= 5)} />
+      <NeedsAttention alerts={alerts} judging={trends.some((t) => t.points.length >= 5)} />
       <Stronger trends={trends} />
       <EnoughWork report={work} />
       <ShowingUp done={done} />
@@ -106,12 +111,12 @@ function recentTrends(done: SessionLog[]): StrengthTrend[] {
 
 // ---------- needs attention ----------
 
-function NeedsAttention({ stuck, judging }: { stuck: LiftStatus[]; judging: boolean }) {
+function NeedsAttention({ alerts, judging }: { alerts: Urgency[]; judging: boolean }) {
   const openOverlay = useStore((s) => s.openOverlay)
   return (
     <>
       <Question title="Needs attention" />
-      {stuck.length === 0 ? (
+      {alerts.length === 0 ? (
         <Coach tone={judging ? 'up' : 'plain'}>
           {judging
             ? 'No lift is stuck. Keep going as you are.'
@@ -119,19 +124,30 @@ function NeedsAttention({ stuck, judging }: { stuck: LiftStatus[]; judging: bool
         </Coach>
       ) : (
         <div className="card rows">
-          {stuck.map((s) => (
-            <button
-              key={s.exerciseId}
-              className="link-row"
-              onClick={() => openOverlay({ name: 'exercise', exerciseId: s.exerciseId })}
-            >
-              <span className="grow">
-                <span className="t">{getExercise(s.exerciseId).name}</span>
-                <span className="s">{s.message}</span>
-              </span>
-              <ChevronRight size={18} />
-            </button>
-          ))}
+          {alerts.map((a) => {
+            if (!a.exerciseId) {
+              return (
+                <div key={a.message} className="link-row">
+                  <span className="s strong">{a.message}</span>
+                </div>
+              )
+            }
+            const { exerciseId } = a
+            const { name } = getExercise(exerciseId)
+            return (
+              <button
+                key={exerciseId}
+                className="link-row"
+                onClick={() => openOverlay({ name: 'exercise', exerciseId })}
+              >
+                <span className="grow">
+                  <span className="t">{name}</span>
+                  <span className="s">{a.message.replace(`${name}: `, '')}</span>
+                </span>
+                <ChevronRight size={18} />
+              </button>
+            )
+          })}
         </div>
       )}
     </>
@@ -412,7 +428,7 @@ function ShowingUp({ done }: { done: SessionLog[] }) {
 
 function Extras({ done }: { done: SessionLog[] }) {
   const life = useMemo(() => lifetimeStats(done), [done])
-  const records = useMemo(() => done.reduce((n, s) => n + recordLifts(s), 0), [done])
+  const records = useMemo(() => done.reduce((n, s) => n + recordCount(s), 0), [done])
   const volume = useMemo(() => weeklyVolumeSeries(done, 10), [done])
   const four = volume.slice(-5, -1).reduce((n, w) => n + w.volumeKg, 0)
   return (

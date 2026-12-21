@@ -1,27 +1,14 @@
 import { getExercise } from '../program/exercises'
 import { liftStatus } from '../program/metrics'
-import { formatKg, formatLoad, ladderFor, prevRung, resolveIncrements } from '../program/ladder'
-import { formatSeconds } from '../program/analytics'
+import { formatLoad, ladderFor, prevRung, resolveIncrements } from '../program/ladder'
 import { useMemo, useState } from 'react'
 import { useStore, type SessionSummary } from '../store/useStore'
 import { BodyModal, todayKey } from '../ui/BodyModal'
 import { daysSince, performBackup } from '../ui/backup'
 import { Coach } from '../ui/components'
-import { formatDecimal, formatEstimate, topRecords, trendOnly } from '../ui/format'
+import { formatDecimal, recordLabel, topRecords } from '../ui/format'
 import { ArrowUp, Body, Check, Download, Info, Trophy } from '../ui/icons'
-import type { PRRecord, SessionLog } from '../storage/types'
-
-function prLabel(pr: PRRecord): string {
-  if (pr.kind === 'hold') return `${formatSeconds(pr.value)} — longest set yet`
-  const def = getExercise(pr.exerciseId)
-  if (pr.kind === 'reps') {
-    return `${pr.value} reps at ${formatLoad(def.equipment, pr.weightKg ?? 0)} — most ever at this load`
-  }
-  const set = `${pr.reps ?? ''} × ${formatKg(pr.weightKg ?? 0)}`
-  return trendOnly(def)
-    ? `${set} — your best set yet`
-    : `${set} — best estimated max yet (${formatEstimate(pr.value)})`
-}
+import type { SessionLog } from '../storage/types'
 
 /** The lift from this workout that's fewest reps short of its next step. */
 function closestLift(session: SessionLog | undefined, sessions: SessionLog[]) {
@@ -58,6 +45,13 @@ export function Summary({ summary }: { summary: SessionSummary }) {
   const session = sessions.find((x) => x.id === summary.sessionId)
   const closest = useMemo(() => closestLift(session, sessions), [session, sessions])
   const records = topRecords(summary.prs)
+  const prior = useMemo(
+    () =>
+      sessions.filter(
+        (x) => x.completedAt && session?.completedAt && x.completedAt < session.completedAt,
+      ),
+    [session, sessions],
+  )
   const updateSession = useStore((s) => s.updateSession)
   const bodyToday = useStore((s) => s.bodyStats.find((b) => b.date === todayKey()))
   const upsertBodyStat = useStore((s) => s.upsertBodyStat)
@@ -118,8 +112,9 @@ export function Summary({ summary }: { summary: SessionSummary }) {
             <span>
               {summary.split.remaining} exercise
               {summary.split.remaining === 1 ? '' : 's'} saved as{' '}
-              <strong>Part {summary.split.part}</strong> — finish them whenever. It
-              still counts as one workout this week.
+              <strong>Part {summary.split.part}</strong>. Finish{' '}
+              {summary.split.remaining === 1 ? 'it' : 'them'} any time before your next workout:
+              starting another one drops this part. Together they count as one workout.
             </span>
           </div>
         )}
@@ -140,7 +135,7 @@ export function Summary({ summary }: { summary: SessionSummary }) {
                   <div className="grow">
                     <div style={{ fontWeight: 700 }}>{getExercise(pr.exerciseId).name}</div>
                     <div className="small muted" style={{ marginTop: 2 }}>
-                      {prLabel(pr)}
+                      {recordLabel(pr, prior)}
                     </div>
                   </div>
                 </div>
@@ -282,7 +277,11 @@ export function Summary({ summary }: { summary: SessionSummary }) {
                   : 'Bodyweight, protein, sleep'}
               </span>
             </span>
-            <button className="btn btn-sm" onClick={() => setEditBody(true)}>
+            <button
+              className="btn btn-sm"
+              style={{ flexShrink: 0 }}
+              onClick={() => setEditBody(true)}
+            >
               {bodyToday ? 'Edit' : 'Log today'}
             </button>
           </div>
