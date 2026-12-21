@@ -397,7 +397,8 @@ function InsightsPane({
 }) {
   const sessions = useStore((s) => s.sessions)
   const progress = useStore((s) => s.progress)
-  const program = useStore((s) => s.settings.program)
+  const settings = useStore((s) => s.settings)
+  const { program } = settings
   const openOverlay = useStore((s) => s.openOverlay)
 
   const planIds = useMemo(
@@ -405,8 +406,8 @@ function InsightsPane({
     [byMuscle],
   )
   const alerts = useMemo(
-    () => urgencies(plan, sessions, progress, planIds, new Date(), program),
-    [plan, sessions, progress, planIds, program],
+    () => urgencies(plan, sessions, progress, planIds, new Date(), program, undefined, settings),
+    [plan, sessions, progress, planIds, program, settings],
   )
   const life = useMemo(() => lifetimeStats(sessions), [sessions])
   const streakNow = useMemo(() => weekStreak(plan, sessions), [plan, sessions])

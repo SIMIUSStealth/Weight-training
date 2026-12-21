@@ -1,5 +1,5 @@
 import { getExercise } from '../program/exercises'
-import { formatKg, formatLoad, ladderFor, prevRung, resolveIncrements } from '../program/ladder'
+import { formatKg, formatLoad, incrementsFor, ladderFor, prevRung } from '../program/ladder'
 import { formatSeconds } from '../program/analytics'
 import { useState } from 'react'
 import { useStore, type SessionSummary } from '../store/useStore'
@@ -20,10 +20,7 @@ function prLabel(pr: PRRecord): string {
 
 export function Summary({ summary }: { summary: SessionSummary }) {
   const progress = useStore((s) => s.progress)
-  // Select the raw setting — a selector returning a fresh object each call
-  // would re-render forever.
-  const storedIncrements = useStore((s) => s.settings.increments)
-  const increments = resolveIncrements(storedIncrements)
+  const settings = useStore((s) => s.settings)
   const setExerciseWeight = useStore((s) => s.setExerciseWeight)
   const setTab = useStore((s) => s.setTab)
   const closeOverlay = useStore((s) => s.closeOverlay)
@@ -181,7 +178,7 @@ export function Summary({ summary }: { summary: SessionSummary }) {
               const def = getExercise(n.exerciseId)
               const cur = progress[n.exerciseId]?.currentWeightKg ?? def.startWeightKg
               if (n.kind === 'too_heavy') {
-                const drop = prevRung(cur, ladderFor(def.equipment, increments))
+                const drop = prevRung(cur, ladderFor(def.equipment, incrementsFor(def, settings)))
                 return (
                   <div className="card" key={n.exerciseId}>
                     <div style={{ fontWeight: 700, marginBottom: 4 }}>{def.name}</div>

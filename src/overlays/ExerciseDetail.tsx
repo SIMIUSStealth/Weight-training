@@ -8,6 +8,7 @@ import {
   type ExerciseDef,
 } from '../program/exercises'
 import { getWeeklyPlan, planSlotFor } from '../program/plan'
+import { WeightStepButton, WeightStepSheet } from '../ui/WeightStep'
 import { computeRecommendation, defaultProgress, isLoaded } from '../program/progression'
 import { getGuide } from '../program/guides'
 import { collectBests, tracksOneRM } from '../program/records'
@@ -19,7 +20,7 @@ import {
   ladderFor,
   nextRung,
   prevRung,
-  resolveIncrements,
+  incrementsFor,
 } from '../program/ladder'
 import { exerciseSeries, formatSeconds, relativeDay } from '../program/analytics'
 import { useStore } from '../store/useStore'
@@ -38,6 +39,7 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
   const closeOverlay = useStore((s) => s.closeOverlay)
 
   const [swapTo, setSwapTo] = useState<ExerciseDef | null>(null)
+  const [stepping, setStepping] = useState(false)
   const [typing, setTyping] = useState(false)
 
   // Shown, coached and swapped as the week runs it: the slot of the first day
@@ -48,8 +50,8 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
   const options = slot ? slotOptions(slot.id) : []
   const color = muscleColor(def.muscle)
   const increments = useMemo(
-    () => resolveIncrements(settings.increments),
-    [settings.increments],
+    () => incrementsFor(def, settings),
+    [def, settings],
   )
   const ladder = ladderFor(def.equipment, increments)
   const loaded = isLoaded(def)
@@ -181,6 +183,7 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
               </div>
             )}
           </div>
+          <WeightStepButton def={def} onClick={() => setStepping(true)} />
           {def.holdNote && (
             <div className="tiny faint" style={{ marginTop: 8 }}>
               {def.holdNote}
@@ -372,6 +375,7 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
           }}
         />
       )}
+      {stepping && <WeightStepSheet def={def} onClose={() => setStepping(false)} />}
       {swapTo && slot && (
         <Modal title={`Swap to ${swapTo.name}?`} onClose={() => setSwapTo(null)}>
           <p className="small muted" style={{ marginTop: 0 }}>

@@ -48,7 +48,7 @@ export function Settings() {
   const incrementRows: { key: keyof Increments; label: string; hint: string }[] = [
     { key: 'dumbbell', label: 'Dumbbell rack', hint: 'Gap between dumbbells.' },
     { key: 'barbell', label: 'Barbell', hint: 'Smallest jump (plates on both sides).' },
-    { key: 'machine', label: 'Machines & cables', hint: 'One pin hole on the stack.' },
+    { key: 'machine', label: 'Machines & cables', hint: 'One pin hole. If a machine differs, set its step on the exercise’s page.' },
     { key: 'assist', label: 'Assisted machine', hint: 'Help taken off per level-up (pull-up, dip).' },
   ]
 

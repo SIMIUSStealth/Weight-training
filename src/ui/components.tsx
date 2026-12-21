@@ -242,6 +242,7 @@ export function WeightPad({
   onClose,
   title = 'Type a weight',
   hint,
+  children,
 }: {
   equipment: Equipment
   weightKg: number
@@ -250,6 +251,8 @@ export function WeightPad({
   title?: string
   /** One line under the display on what the weight applies to. */
   hint?: string
+  /** Shown under the button. */
+  children?: ReactNode
 }) {
   const [entry, setEntry] = useState(() => padEntry(weightKg))
   const [fresh, setFresh] = useState(true)
@@ -300,6 +303,7 @@ export function WeightPad({
           Set weight
         </button>
       </div>
+      {children}
     </Modal>
   )
 }

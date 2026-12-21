@@ -68,8 +68,9 @@ export function liftStatus(
   sessions: SessionLog[],
   slotId?: string,
   now: Date = new Date(),
+  increments?: Increments,
 ): LiftStatus | null {
-  return liftStatusFor(effectiveDef(getExercise(exerciseId), slotId), sessions, now)
+  return liftStatusFor(effectiveDef(getExercise(exerciseId), slotId), sessions, now, increments)
 }
 
 const STUCK_SESSIONS_AT_LOAD = 5

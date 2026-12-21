@@ -160,9 +160,6 @@ Running list of shipped features and the backlog, so ideas aren't lost.
 - **Automatic weekly backup** — hands-off to email (3rd-party service) or Google
   Drive (your own cloud). One-tap reminder already shipped.
 
-### Gym follow-ups
-- **Per-machine step sizes** (one global machine/cable step today).
-
 ### Polish
 - **First-run calibration** wizard (bodyweight + dial in starting weights).
 
