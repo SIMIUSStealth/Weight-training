@@ -10,6 +10,7 @@ import {
 } from '../program/plan'
 import {
   overview,
+  planDoneLine,
   relativeDay,
   staleWorkout,
   weekStatuses,
@@ -161,10 +162,7 @@ export function Today() {
           {dayLabel(plan[upNext])}
         </button>
       ) : target > 0 ? (
-        <Coach tone="up">
-          Week complete — all {target} days done. Rest and grow; the streak is
-          yours. 💪
-        </Coach>
+        <Coach tone={thisWeek >= goal ? 'up' : 'info'}>{planDoneLine(target, thisWeek, goal)}</Coach>
       ) : null}
 
       {leftover && (

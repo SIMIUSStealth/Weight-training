@@ -13,6 +13,7 @@ import {
   popularity,
   exerciseSeries,
   relativeDay,
+  planDoneLine,
   formatDay,
 } from './analytics'
 import { defaultWeeklyPlan } from './plan'
@@ -326,6 +327,19 @@ describe('exerciseUsage & popularity', () => {
       'biceps-curl',
       'pull-up',
     ])
+  })
+})
+
+describe('every planned day done', () => {
+  it('claims the streak only once the goal is reached', () => {
+    expect(planDoneLine(3, 3, 3)).toContain('the streak is yours')
+    expect(planDoneLine(3, 4, 3)).toContain('Week complete')
+    expect(planDoneLine(3, 3, 5)).toBe(
+      'All 3 planned days are done. 2 more workouts this week reach your goal of 5.',
+    )
+    expect(planDoneLine(1, 1, 2)).toBe(
+      'Your planned day is done. 1 more workout this week reaches your goal of 2.',
+    )
   })
 })
 

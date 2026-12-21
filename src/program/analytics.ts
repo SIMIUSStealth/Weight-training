@@ -298,6 +298,18 @@ export function doneDaysThisWeek(sessions: SessionLog[]): number {
   return completedWeekdaysThisWeek(sessions).size
 }
 
+/**
+ * What to say once every planned day is done: the week and its streak are only
+ * won at the goal, which can be set higher than the plan.
+ */
+export function planDoneLine(planned: number, thisWeek: number, goal: number): string {
+  const left = goal - thisWeek
+  if (left <= 0) return `Week complete — all ${planned} days done. Rest and grow; the streak is yours. 💪`
+  const days = planned === 1 ? 'Your planned day is' : `All ${planned} planned days are`
+  const more = left === 1 ? '1 more workout this week reaches' : `${left} more workouts this week reach`
+  return `${days} done. ${more} your goal of ${goal}.`
+}
+
 /** Format seconds as e.g. "1:05" or "45s". */
 export function formatSeconds(total: number): string {
   if (total < 60) return `${total}s`
