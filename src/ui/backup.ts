@@ -1,4 +1,37 @@
-import type { BackupFile } from '../storage/types'
+import { getExercise } from '../program/exercises'
+import { defaultWeeklyPlan } from '../program/plan'
+import { defaultProgress } from '../program/progression'
+import {
+  DEFAULT_SETTINGS,
+  type BackupFile,
+  type BodyStat,
+  type ExerciseProgress,
+  type SessionLog,
+  type Settings,
+} from '../storage/types'
+
+/** What a restore would replace. */
+export interface OnDevice {
+  sessions: SessionLog[]
+  bodyStats: BodyStat[]
+  activeSession: SessionLog | null
+  settings: Settings
+  progress: Record<string, ExerciseProgress>
+}
+
+/** Whether a restore would replace anything of yours — false only on a fresh install. */
+export function hasDataToLose(d: OnDevice): boolean {
+  if (d.sessions.length || d.bodyStats.length || d.activeSession) return true
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+  const untouched: Settings = { ...DEFAULT_SETTINGS, weeklyPlan: defaultWeeklyPlan() }
+  const changed = (Object.keys(d.settings) as (keyof Settings)[]).some(
+    (k) => k !== 'lastBackupAt' && !same(d.settings[k], untouched[k]),
+  )
+  return (
+    changed ||
+    Object.values(d.progress).some((p) => !same(p, defaultProgress(getExercise(p.exerciseId))))
+  )
+}
 
 export function backupFilename(b: BackupFile): string {
   return `iron-ladder-backup-${b.exportedAt.slice(0, 10)}.json`

@@ -10,12 +10,22 @@ import {
   type Increments,
 } from '../program/ladder'
 import { consistency, withWeeklyGoal } from '../program/metrics'
-import { performBackup, daysSince } from '../ui/backup'
+import { performBackup, daysSince, hasDataToLose } from '../ui/backup'
 import { Modal, Segmented, Stepper } from '../ui/components'
 import { Download, Trash, Upload } from '../ui/icons'
-import type { BackupFile } from '../storage/types'
+import type { BackupFile, SessionLog } from '../storage/types'
 
 const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
+
+/** Restoring and resetting both delete the workout in progress: say so. */
+function OpenWorkoutWarning({ open }: { open: SessionLog | null }) {
+  if (!open) return null
+  return (
+    <p className="small" style={{ color: 'var(--danger)', fontWeight: 700 }}>
+      The workout you have open ({count(setsLogged(open), 'set')} logged) will be deleted too.
+    </p>
+  )
+}
 
 export function Settings() {
   const settings = useStore((s) => s.settings)
@@ -26,6 +36,7 @@ export function Settings() {
   const resetEverything = useStore((s) => s.resetEverything)
   const sessions = useStore((s) => s.sessions)
   const bodyStats = useStore((s) => s.bodyStats)
+  const progress = useStore((s) => s.progress)
   const activeSession = useStore((s) => s.activeSession)
 
   const fileRef = useRef<HTMLInputElement>(null)
@@ -62,7 +73,7 @@ export function Settings() {
       const json = JSON.parse(text) as BackupFile
       checkBackup(json)
       // A fresh install has nothing to lose: restore straight away.
-      if (sessions.length || bodyStats.length || activeSession) setToRestore(json)
+      if (hasDataToLose({ sessions, bodyStats, activeSession, settings, progress })) setToRestore(json)
       else await restore(json)
     } catch (err) {
       setStatus(err instanceof Error ? err.message : 'Could not read that file.')
@@ -288,15 +299,14 @@ export function Settings() {
             The backup{' '}
             {toRestore.exportedAt ? `from ${relativeDay(toRestore.exportedAt)} ` : ''}has{' '}
             <strong>{count(toRestore.sessions.length, 'session')}</strong>. It replaces your{' '}
-            <strong>{count(sessions.length, 'session')}</strong>, current loads, body stats and
-            settings. This can&rsquo;t be undone.
+            {sessions.length > 0 && (
+              <>
+                <strong>{count(sessions.length, 'session')}</strong>,{' '}
+              </>
+            )}
+            current loads, body stats, weekly plan and settings. This can&rsquo;t be undone.
           </p>
-          {activeSession && (
-            <p className="small" style={{ color: 'var(--danger)', fontWeight: 700 }}>
-              The workout you have open ({count(setsLogged(activeSession), 'set')} logged) will be
-              deleted too.
-            </p>
-          )}
+          <OpenWorkoutWarning open={activeSession} />
           <button className="btn btn-danger btn-block" onClick={() => void restore(toRestore)}>
             Replace with the backup
           </button>
@@ -317,6 +327,7 @@ export function Settings() {
             routine fresh from its starting weights. Consider exporting a backup
             first.
           </p>
+          <OpenWorkoutWarning open={activeSession} />
           <button
             className="btn btn-danger btn-block"
             onClick={async () => {
