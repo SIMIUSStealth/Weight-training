@@ -353,6 +353,49 @@ describe('writing only what changed', () => {
   })
 })
 
+describe('exercises that were never planned', () => {
+  it('take a load and a hold target set by hand', async () => {
+    expect(st().progress['hip-thrust']).toBeUndefined()
+    st().updateSettings({ weeklyPlan: Array.from({ length: 7 }, () => ({ blocks: [] })) })
+    useStore.setState({ progress: {} })
+    expect(st().progress['plank']).toBeUndefined()
+    st().setExerciseWeight('hip-thrust', 55)
+    st().setTimeTarget('plank', 50)
+    await flush()
+    await launch()
+    expect(st().progress['hip-thrust']).toMatchObject({ currentWeightKg: 55 })
+    expect(st().progress['plank']).toMatchObject({ targetSeconds: 50 })
+  })
+})
+
+describe('Part 2 of a split', () => {
+  it('keeps the notes and loads prepared for it', () => {
+    st().startDay(0)
+    log('db-bench-press', 8)
+    st().setExerciseNote('cable-row', 'Seat 4')
+    st().setSetWeight('cable-row', 1, 40)
+    st().updateSet('cable-row', 0, { reps: 9 }) // typed, not ticked
+    const prepared = st().activeSession!.exercises.find((e) => e.exerciseId === 'cable-row')
+    st().splitSession()
+    expect(st().activeSession!.exercises.find((e) => e.exerciseId === 'cable-row')).toEqual(prepared)
+  })
+
+  it('stays on its first exercise when one that sorts before it is added', async () => {
+    st().startDay(0)
+    const first = st().activeSession!.exercises[0].exerciseId
+    log(first, 8)
+    st().splitSession()
+    const { id, exercises } = st().activeSession!
+    const place = { sessionId: id, exerciseId: exercises[0].exerciseId, restEndsAt: null }
+    st().addToSession(first)
+    expect(st().activeSession!.exercises[0].exerciseId).toBe(first)
+    expect(st().place).toEqual(place)
+    await flush()
+    await launch()
+    expect(st().place).toEqual(place)
+  })
+})
+
 describe('reloading for an update', () => {
   it('waits for the open workout, an edit on screen and unsaved changes', async () => {
     const { whenIdle } = await import('./useStore')
@@ -521,5 +564,43 @@ describe('two tabs', () => {
     tellTabs()
     await flush()
     expect(st().takenOver).toBe(false)
+  })
+})
+
+describe('what a finish says', () => {
+  const finishAt = (kg: number, ...reps: number[]) => {
+    st().startDay(0)
+    st().setWorkingWeight('db-bench-press', kg)
+    log('db-bench-press', ...reps)
+  }
+
+  it('a level-up starts from the load trained at, up in every case', () => {
+    st().setExerciseWeight('db-bench-press', 30)
+    finishAt(20, 8, 8, 8)
+    expect(st().finishSession()!.levelUps).toMatchObject([{ from: '20 kg', to: '22 kg' }])
+    finishAt(18, 8, 8, 8)
+    expect(st().splitSession()!.levelUps).toMatchObject([{ from: '18 kg', to: '20 kg' }])
+  })
+
+  it('assisted lifts: from the help you had to less of it', () => {
+    st().setExerciseWeight('pull-up', 0)
+    st().startDay(0)
+    st().setWorkingWeight('pull-up', -10)
+    log('pull-up', 10, 10, 10)
+    expect(st().finishSession()!.levelUps).toMatchObject([
+      { from: '10 kg assist', to: '8 kg assist' },
+    ])
+  })
+
+  it('never ends before it starts, whatever the clock did', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-09T18:00:00Z'))
+    st().startDay(0)
+    log('db-bench-press', 8)
+    vi.setSystemTime(new Date('2026-11-09T16:00:00Z'))
+    log('db-bench-press', 8, 8)
+    const summary = st().finishSession()!
+    expect(summary.durationMin).toBe(0)
+    expect(st().sessions[0].completedAt).toBe('2026-11-09T18:00:00.000Z')
   })
 })

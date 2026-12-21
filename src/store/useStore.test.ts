@@ -1135,7 +1135,7 @@ describe('store: keeping your place', () => {
     expect((await loadAll()).place).toBeNull() // and forgets it
   })
 
-  it('is cleared on finish, split, discard, import and reset, and never backed up', async () => {
+  it('is cleared on finish, discard, import and reset, and never backed up', async () => {
     const s = useStore.getState()
     const nothingOpen = s.getBackup()
     const start = () => {
@@ -1152,10 +1152,6 @@ describe('store: keeping your place', () => {
     expect(JSON.stringify(s.getBackup())).not.toContain('restEndsAt')
     s.finishSession()
     await gone()
-    start()
-    s.splitSession()
-    await gone()
-    s.cancelSession()
     start()
     s.cancelSession()
     await gone()

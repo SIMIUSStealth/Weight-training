@@ -334,8 +334,9 @@ const IDLE_MS = 30 * 60_000
 function finishedAt(active: SessionLog, now = Date.now()): string {
   const last = lastTick(active)
   // Never before the start, whatever the clock did in between.
-  const from = Math.max(last, Date.parse(active.startedAt) || 0)
-  return new Date(last && now - last > IDLE_MS ? Math.min(from, now) : now).toISOString()
+  const started = Date.parse(active.startedAt) || 0
+  const from = Math.max(last, started)
+  return new Date(last && now - last > IDLE_MS ? from : Math.max(started, now)).toISOString()
 }
 
 /** Deep-ish copy of a weekly plan so edits never mutate stored state. */
@@ -491,7 +492,8 @@ function commitActive(
         levelUps.push({
           exerciseId: log.exerciseId,
           kind: def.kind,
-          from: formatLoad(def.equipment, before.currentWeightKg),
+          // The load trained at, which it climbs from — not one changed on the day.
+          from: formatLoad(def.equipment, judged.weightKg),
           to: formatLoad(def.equipment, res.newWeightKg ?? before.currentWeightKg),
         })
       }
@@ -943,12 +945,7 @@ export const useStore = create<StoreState>((set, get) => ({
       groupId,
       part: part + 1,
       weekday: activeSession.weekday,
-      exercises: remaining.map((e) => ({
-        exerciseId: e.exerciseId,
-        slot: e.slot,
-        weightKg: e.weightKg,
-        sets: e.sets.map(() => ({ done: false }) as SetLog),
-      })),
+      exercises: remaining, // with the notes and loads prepared for them
     }
 
     const prs = detectPRs(finished, sessions)
@@ -965,7 +962,7 @@ export const useStore = create<StoreState>((set, get) => ({
       split: { remaining: remaining.length, part: part + 1 },
     }
 
-    const place = null
+    const place = firstPlace(partB)
     save({
       sessions: [finished],
       progress: Object.values(r.newProgress),
@@ -1096,8 +1093,8 @@ export const useStore = create<StoreState>((set, get) => ({
 
   setExerciseWeight: (exerciseId, weightKg) => {
     const { progress } = get()
-    if (!progress[exerciseId]) return
-    const { setBy: _by, ...cur } = progress[exerciseId] // yours now, not a session's
+    const { setBy: _by, ...cur } =
+      progress[exerciseId] ?? defaultProgress(getExercise(exerciseId)) // yours now, not a session's
     const next = { ...cur, currentWeightKg: weightKg }
     save({ progress: [next] })
     set({ progress: { ...progress, [exerciseId]: next } })
@@ -1105,8 +1102,7 @@ export const useStore = create<StoreState>((set, get) => ({
 
   setTimeTarget: (exerciseId, seconds) => {
     const { progress } = get()
-    if (!progress[exerciseId]) return
-    const { setBy: _by, ...cur } = progress[exerciseId]
+    const { setBy: _by, ...cur } = progress[exerciseId] ?? defaultProgress(getExercise(exerciseId))
     const next = { ...cur, targetSeconds: Math.max(0, seconds) }
     save({ progress: [next] })
     set({ progress: { ...progress, [exerciseId]: next } })
