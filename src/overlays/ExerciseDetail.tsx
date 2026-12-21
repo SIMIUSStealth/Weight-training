@@ -255,7 +255,8 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
           <Coach tone="info">One session logged. Your chart starts with the next one.</Coach>
         ) : null}
 
-        {rec.coach && status?.state !== 'stuck' && !rec.justLeveledUp && (
+        {/* the status line above already says the lift's own message */}
+        {rec.coach && status?.state !== 'stuck' && rec.coach !== status?.message && !rec.justLeveledUp && (
           <Coach tone={rec.stalled ? 'stall' : 'info'}>
             {rec.coach}
           </Coach>
