@@ -27,7 +27,8 @@ export interface SetLog {
   seconds?: number
   /**
    * Reps in reserve — how many reps were left in the tank (effort).
-   * 0 = taken to failure, 1, 2, 3 = "3+ left / easy". Optional.
+   * 0 = taken to failure, 1, 2, 3, 4 = "4 or more, easy". Optional. Before 4
+   * was a choice, 3 was the top one and meant "3 or more".
    */
   rir?: number
   /** Whether the set was logged at all (skipped sets stay null/undefined). */

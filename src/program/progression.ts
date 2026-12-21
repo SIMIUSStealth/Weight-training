@@ -339,9 +339,9 @@ export function computeRecommendation(
     if (rirs.length) {
       const hardest = Math.min(...rirs) // fewest reps left = closest to failure
       const toFailure = rirs.filter((r) => r === 0).length
-      if (hardest >= 3 && rirs.length === done.length) {
+      if (hardest >= 4 && rirs.length === done.length) {
         effortNote =
-          'Last time you left 3+ in reserve on every set — too easy to drive much growth. Push to 1–2 reps short of failure, or move up a rung.'
+          'Last time you left 4+ in reserve on every set — too easy to drive much growth. Push to 1–3 reps short of failure, or move up a rung.'
       } else if (toFailure >= def.sets) {
         effortNote =
           'Every set went to failure last time. Leaving 1–2 in reserve lets you recover and train this more often — fatigue is the limiter, not heroics.'

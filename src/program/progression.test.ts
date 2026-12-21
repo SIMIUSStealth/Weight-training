@@ -500,11 +500,11 @@ describe('computeRecommendation', () => {
     ).toBe(false)
   })
 
-  it('flags too-easy effort when last session left 3+ in reserve', () => {
+  it('flags too-easy effort when last session left 4+ in reserve', () => {
     const sets: SetLog[] = [
-      { reps: 10, rir: 3, done: true },
-      { reps: 10, rir: 3, done: true },
-      { reps: 9, rir: 3, done: true },
+      { reps: 10, rir: 4, done: true },
+      { reps: 10, rir: 4, done: true },
+      { reps: 9, rir: 4, done: true },
     ]
     const sessions = [
       session('s1', '2026-01-01T10:00:00Z', [
@@ -523,9 +523,23 @@ describe('computeRecommendation', () => {
     ]
     const note = (s: SessionLog[]) =>
       computeRecommendation(floor, progressFor('floor-press'), s).effortNote
-    expect(note(rated(3, undefined, undefined))).toBeUndefined()
-    expect(note(rated(3, 3, undefined))).toBeUndefined()
-    expect(note(rated(3, 3, 3))).toMatch(/every set/)
+    expect(note(rated(4, undefined, undefined))).toBeUndefined()
+    expect(note(rated(4, 4, undefined))).toBeUndefined()
+    expect(note(rated(4, 4, 4))).toMatch(/every set/)
+  })
+
+  it('three reps left is fine, not too easy', () => {
+    const sessions = [
+      session('s1', '2026-01-01T10:00:00Z', [
+        {
+          exerciseId: 'floor-press',
+          weightKg: 8,
+          sets: [3, 4, 4].map((rir) => ({ reps: 9, rir, done: true })),
+        },
+      ]),
+    ]
+    const rec = computeRecommendation(floor, progressFor('floor-press'), sessions)
+    expect(rec.effortNote).toBeUndefined()
   })
 
   it('nudges to leave reps in reserve when every set went to failure', () => {

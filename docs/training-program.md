@@ -243,8 +243,9 @@ Special cases:
   ~90 s rest between sets.
 - Optional pieces (Pair 2, the Pair 3 push, isolations, leg-day extras) are the
   first to drop on a short day — finish early and the session still counts.
-- Log every set (and, optionally, reps in reserve — it decides the advice for a
-  stuck lift). "Beat last time" is the goal.
+- Log every set (and, optionally, reps in reserve: 0, 1, 2, 3 or 4+). It decides the
+  advice for a stuck lift, and 4+ on every set is called too easy. "Beat last time"
+  is the goal.
 - Reassess every 8–12 weeks or when a lift stalls for good: swap the variation,
   shift the rep range, or add a set.
 

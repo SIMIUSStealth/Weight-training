@@ -16,7 +16,8 @@ import type { Hold } from './timers'
 
 // Reps-in-reserve options, shown most-in-reserve → to-failure.
 const RIR_OPTIONS = [
-  { v: 3, label: '3+' },
+  { v: 4, label: '4+' },
+  { v: 3, label: '3' },
   { v: 2, label: '2' },
   { v: 1, label: '1' },
   { v: 0, label: 'Fail' },
@@ -119,7 +120,11 @@ export function RepRows({
             </div>
             {(s.done || i === current) && (
               <div className="rir-strip">
-                <span className="rir-label">reps left</span>
+                <span className="rir-label">
+                  reps
+                  <br />
+                  left
+                </span>
                 {RIR_OPTIONS.filter((o) => !s.done || s.rir == null || s.rir === o.v).map((o) => (
                   <button
                     key={o.v}

@@ -13,7 +13,7 @@ const day = (iso: string) =>
 
 /** Reps in reserve as the chips say it. */
 const effort = (rir: number | undefined) =>
-  rir == null ? '–' : rir === 0 ? 'Fail' : rir >= 3 ? '3+' : String(rir)
+  rir == null ? '–' : rir === 0 ? 'Fail' : rir >= 4 ? '4+' : String(rir)
 
 export function HistorySheet({ def, onClose }: { def: ExerciseDef; onClose: () => void }) {
   const sessions = useStore((s) => s.sessions)
