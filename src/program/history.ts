@@ -9,14 +9,6 @@ import type { SessionLog } from '../storage/types'
 
 export { localDateKey }
 
-/** "12.4k" / "1,284" — big totals, compact. */
-export function compactNumber(v: number): string {
-  const n = Math.round(v)
-  if (n >= 1_000_000) return `${+(n / 1_000_000).toFixed(1)}M`
-  if (n >= 10_000) return `${+(n / 1000).toFixed(1)}k`
-  return n.toLocaleString('en-US')
-}
-
 /**
  * Minutes a session took, or null when the times don't describe a sitting
  * (older sessions finished hours or days after training).

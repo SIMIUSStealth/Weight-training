@@ -1273,12 +1273,6 @@ export function getSlot(exerciseId: string): Slot | undefined {
   return def && !def.retired ? SLOTS_BY_ID[def.slot] : undefined
 }
 
-/** An exercise's home routine block (undefined for retired ones). */
-export function getBlock(exerciseId: string): Block | undefined {
-  const s = getSlot(exerciseId)
-  return s ? BLOCKS_BY_ID[s.block] : undefined
-}
-
 /**
  * The slot an exercise fills where it's done: `slotId` when that slot offers
  * it (a session's logs and a day's entries know theirs), else its home slot.

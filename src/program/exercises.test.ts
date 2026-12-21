@@ -8,7 +8,6 @@ import {
   SLOTS,
   blockFor,
   effectiveDef,
-  getBlock,
   getExercise,
   getSlot,
   setScheme,
@@ -40,9 +39,9 @@ describe('slots & program selection', () => {
     expect(setScheme(getExercise('kb-swing'))).toBe('3 × 30s')
   })
 
-  it('getSlot, getBlock and slotOptions are consistent (base first)', () => {
+  it('getSlot, blockFor and slotOptions are consistent (base first)', () => {
     expect(getSlot('db-bench-press')?.id).toBe('bench')
-    expect(getBlock('db-bench-press')?.id).toBe('pair-1')
+    expect(blockFor('db-bench-press')?.id).toBe('pair-1')
     const opts = slotOptions('bench').map((e) => e.id)
     expect(opts[0]).toBe('bench-press')
     expect(opts).toContain('incline-db-press')

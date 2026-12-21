@@ -2,8 +2,7 @@
 
 import { getExercise, MUSCLE_ORDER, type BlockId, type Muscle } from './exercises'
 import { isRelativeLoad } from './ladder'
-import { consistency, volumeLevel } from './metrics'
-import { mondayIndex, trainingDayCount } from './plan'
+import { mondayIndex } from './plan'
 import { epley1RM, tracksOneRM } from './records'
 import { setKg } from './sets'
 import {
@@ -16,7 +15,7 @@ import {
   workoutDates,
   workoutsByWeek,
 } from './weeks'
-import { DEFAULT_SETTINGS, type DayPlan, type SessionLog } from '../storage/types'
+import type { DayPlan, SessionLog } from '../storage/types'
 
 export { groupKey, startOfWeek }
 
@@ -185,14 +184,6 @@ export interface MuscleVolume {
   days: number
 }
 
-export type VolumeBand = 'low' | 'good' | 'high'
-
-/** Weekly sets in three bands — the same limits as metrics.ts volumeLevel. */
-export function volumeBand(sets: number): VolumeBand {
-  const level = volumeLevel(sets)
-  return level === 'low' ? 'low' : level === 'very-high' ? 'high' : 'good'
-}
-
 /** Completed sets and frequency per muscle for the current (Mon-based) week. */
 export function weeklyVolume(sessions: SessionLog[]): MuscleVolume[] {
   const weekStart = startOfWeek(new Date())
@@ -259,20 +250,6 @@ function completedWeekdaysThisWeek(sessions: SessionLog[]): Set<number> {
   return completedWeekdaysInWeek(sessions, startOfWeek(new Date()))
 }
 
-/**
- * Consecutive weeks at the plan's default workouts-per-week goal.
- * @deprecated Use consistency() from metrics.ts, which also knows the goal the
- * lifter chose.
- */
-export function weekStreak(
-  plan: DayPlan[],
-  sessions: SessionLog[],
-  now: Date = new Date(),
-): number {
-  if (!trainingDayCount(plan)) return 0
-  return consistency({ ...DEFAULT_SETTINGS, weeklyPlan: plan }, sessions, now).streak
-}
-
 /** Per-weekday view for the current week: blocks + status. */
 export function weekStatuses(
   plan: DayPlan[],
@@ -290,11 +267,6 @@ export function weekStatuses(
     else status = 'todo'
     return { weekday, blocks: day.blocks, status }
   })
-}
-
-/** Distinct planned days completed this week (toward the weekly target). */
-export function doneDaysThisWeek(sessions: SessionLog[]): number {
-  return completedWeekdaysThisWeek(sessions).size
 }
 
 /** Format seconds as e.g. "1:05" or "45s". */

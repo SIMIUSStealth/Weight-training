@@ -21,18 +21,7 @@ function Svg({ size = 22, children, ...rest }: P & { children: React.ReactNode }
   )
 }
 
-export const DumbbellIcon = (p: P) => (
-  <Svg {...p}>
-    <path d="M6.5 6.5l11 11" />
-    <path d="M2.5 9.5l-1 1a1.5 1.5 0 0 0 0 2l9 9a1.5 1.5 0 0 0 2 0l1-1" transform="rotate(180 7.5 14.5)" />
-    <path d="M3.5 8.5l3 3" />
-    <path d="M20.5 15.5l-3-3" />
-    <path d="M2 14l2 2" />
-    <path d="M22 10l-2-2" />
-  </Svg>
-)
-
-// A cleaner dumbbell that reads well at small sizes.
+// Plain enough to read well at small sizes.
 export const Dumbbell = (p: P) => (
   <Svg {...p}>
     <rect x="1.5" y="8.5" width="3.5" height="7" rx="1" />

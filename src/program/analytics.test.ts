@@ -4,16 +4,13 @@ import {
   overview,
   startOfWeek,
   weeklyVolume,
-  volumeBand,
   weekStatuses,
-  doneDaysThisWeek,
-  weekStreak,
   staleWorkout,
   exerciseUsage,
   popularity,
 } from './analytics'
 import { defaultWeeklyPlan } from './plan'
-import type { DayPlan, SessionLog, SetLog } from '../storage/types'
+import type { SessionLog, SetLog } from '../storage/types'
 
 const doneSets = (n: number): SetLog[] =>
   Array.from({ length: n }, () => ({ reps: 10, done: true }) as SetLog)
@@ -61,14 +58,6 @@ describe('weeklyVolume', () => {
     }
     expect(weeklyVolume([old]).find((v) => v.muscle === 'Chest')!.sets).toBe(0)
   })
-
-  it('bands weekly sets at the same limits as the volume levels', () => {
-    expect(volumeBand(0)).toBe('low')
-    expect(volumeBand(3.5)).toBe('low')
-    expect(volumeBand(4)).toBe('good')
-    expect(volumeBand(20)).toBe('good')
-    expect(volumeBand(20.5)).toBe('high')
-  })
 })
 
 describe('weekStatuses', () => {
@@ -93,7 +82,6 @@ describe('weekStatuses', () => {
     expect(st[1].status).toBe('rest') // Tue
     expect(st[2].status).toBe('done') // Wed completed
     expect(st[4].status).toBe('todo') // Fri planned, not done
-    expect(doneDaysThisWeek([doneWed])).toBe(1)
   })
 
   it('an active session outranks rest — blocks toggled off mid-workout stay visible', () => {
@@ -115,7 +103,6 @@ describe('weekStatuses', () => {
     const todayIdx = (now.getDay() + 6) % 7
     const plan = defaultWeeklyPlan()
     plan[todayIdx] = { blocks: ['pair-1'] } // ensure today is a training day
-    expect(doneDaysThisWeek([legacy])).toBe(1)
     expect(weekStatuses(plan, [legacy], null)[todayIdx].status).toBe('done')
   })
 })
@@ -162,58 +149,10 @@ describe('the week a workout belongs to', () => {
         mk('b', at(21, 18), at(21, 19), { weekday: 4, groupId: 'g', part: 2 }),
       ]
       expect(overview(parts)).toMatchObject({ totalWorkouts: 1, thisWeek: 0, daysSinceLast: 0 })
-      expect(doneDaysThisWeek(parts)).toBe(0)
       expect(weekStatuses(defaultWeeklyPlan(), parts, null)[4].status).toBe('todo')
     } finally {
       vi.useRealTimers()
     }
-  })
-})
-
-describe('weekStreak', () => {
-  // A one-training-day plan (Monday) keeps the fixtures simple.
-  const plan: DayPlan[] = [
-    { blocks: ['pair-1'] },
-    { blocks: [] },
-    { blocks: [] },
-    { blocks: [] },
-    { blocks: [] },
-    { blocks: [] },
-    { blocks: [] },
-  ]
-
-  /** A completed Monday-tagged session `weeksAgo` weeks back. */
-  function mondaySession(weeksAgo: number): SessionLog {
-    const d = new Date()
-    d.setHours(12, 0, 0, 0)
-    d.setDate(d.getDate() - ((d.getDay() + 6) % 7) - 7 * weeksAgo) // that week's Monday
-    const iso = d.toISOString()
-    return {
-      id: `w${weeksAgo}`,
-      startedAt: iso,
-      completedAt: iso,
-      weekday: 0,
-      exercises: [{ exerciseId: 'floor-press', weightKg: 8, sets: doneSets(1) }],
-    }
-  }
-
-  it('counts consecutive completed weeks, including this one once it hits target', () => {
-    expect(weekStreak(plan, [mondaySession(0)])).toBe(1)
-    expect(weekStreak(plan, [mondaySession(0), mondaySession(1)])).toBe(2)
-  })
-
-  it('an unfinished current week does not break the streak', () => {
-    expect(weekStreak(plan, [mondaySession(1), mondaySession(2)])).toBe(2)
-  })
-
-  it('a missed week resets the streak', () => {
-    // weeks 1 and 3 trained, week 2 missed → only last week counts
-    expect(weekStreak(plan, [mondaySession(1), mondaySession(3)])).toBe(1)
-  })
-
-  it('no training days planned → no streak', () => {
-    const rest: DayPlan[] = Array.from({ length: 7 }, () => ({ blocks: [] }))
-    expect(weekStreak(rest, [mondaySession(0)])).toBe(0)
   })
 })
 

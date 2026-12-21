@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   calendarWeeks,
-  compactNumber,
   localDateKey,
   monthRecap,
   monthSessions,
@@ -33,14 +32,6 @@ function sess(id: string, completedAt: string, extra: Partial<SessionLog> = {}):
     ...extra,
   }
 }
-
-describe('compactNumber', () => {
-  it('keeps small totals whole and shortens big ones', () => {
-    expect(compactNumber(1284)).toBe('1,284')
-    expect(compactNumber(12_449)).toBe('12.4k')
-    expect(compactNumber(1_240_000)).toBe('1.2M')
-  })
-})
 
 describe('sessionDurationMin', () => {
   it('is the minutes between start and finish', () => {
