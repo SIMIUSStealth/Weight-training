@@ -100,6 +100,7 @@ export function DayPlanView({ weekday }: { weekday: number }) {
               <button
                 key={b.id}
                 className="chip"
+                aria-pressed={sel}
                 style={{
                   border: '1px solid var(--border)',
                   background: sel ? 'var(--surface-3)' : 'var(--surface-2)',

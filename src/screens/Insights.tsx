@@ -517,6 +517,7 @@ function PopularityCard() {
       <div className="card tall-taps">
         <div style={{ marginBottom: 8 }}>
           <Segmented
+            label="Exercise popularity"
             value={order}
             onChange={setOrder}
             options={[

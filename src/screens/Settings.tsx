@@ -57,11 +57,11 @@ export function Settings() {
   const increments = resolveIncrements(settings.increments)
   const setIncrement = (key: keyof Increments, value: number) =>
     updateSettings({ increments: { ...increments, [key]: value } })
-  const incrementRows: { key: keyof Increments; label: string; hint: string }[] = [
-    { key: 'dumbbell', label: 'Dumbbell rack', hint: 'Gap between dumbbells.' },
-    { key: 'barbell', label: 'Barbell', hint: 'Smallest jump (plates on both sides).' },
-    { key: 'machine', label: 'Machines & cables', hint: 'One pin hole. If a machine differs, set its step on the exercise’s page.' },
-    { key: 'assist', label: 'Assisted machine', hint: 'Help taken off per level-up (pull-up, dip).' },
+  const incrementRows: { key: keyof Increments; name: string; label: string; hint: string }[] = [
+    { key: 'dumbbell', name: 'Dumbbell', label: 'Dumbbell rack', hint: 'Gap between dumbbells.' },
+    { key: 'barbell', name: 'Barbell', label: 'Barbell', hint: 'Smallest jump (plates on both sides).' },
+    { key: 'machine', name: 'Machine and cable', label: 'Machines & cables', hint: 'One pin hole. If a machine differs, set its step on the exercise’s page.' },
+    { key: 'assist', name: 'Assisted machine', label: 'Assisted machine', hint: 'Help taken off per level-up (pull-up, dip).' },
   ]
 
   const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -104,6 +104,7 @@ export function Settings() {
         <div className="row between">
           <div style={{ fontWeight: 700 }}>Workouts per week</div>
           <Stepper
+            label="workouts per week"
             value={consistency(settings, sessions).goal}
             min={1}
             max={7}
@@ -124,6 +125,7 @@ export function Settings() {
             <div className="tiny faint">Sessions A &amp; B set their own (60–90 s).</div>
           </div>
           <Stepper
+            label="rest between sets"
             value={settings.restSeconds}
             min={30}
             max={210}
@@ -137,6 +139,7 @@ export function Settings() {
           <div style={{ fontWeight: 700 }}>Alert when rest ends</div>
           <div style={{ width: 130 }}>
             <Segmented
+              label="Alert when rest ends"
               value={settings.restAlert ? 'on' : 'off'}
               onChange={(v) => updateSettings({ restAlert: v === 'on' })}
               options={[
@@ -157,6 +160,7 @@ export function Settings() {
           </div>
           <div style={{ width: 130, flexShrink: 0 }}>
             <Segmented
+              label="Keep the screen on"
               value={settings.keepAwake === false ? 'off' : 'on'}
               onChange={(v) => updateSettings({ keepAwake: v === 'on' })}
               options={[
@@ -183,11 +187,13 @@ export function Settings() {
               </div>
               <div style={{ width: INCREMENT_OPTIONS[row.key].length * 56, flexShrink: 0 }}>
                 <Segmented
+                  label={`${row.name} step`}
                   value={String(increments[row.key])}
                   onChange={(v) => setIncrement(row.key, Number(v))}
                   options={INCREMENT_OPTIONS[row.key].map((kg) => ({
                     value: String(kg),
                     label: formatKg(kg).replace(' kg', ''),
+                    say: formatKg(kg),
                   }))}
                 />
               </div>

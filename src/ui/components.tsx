@@ -58,6 +58,7 @@ export function Stepper({
   step = 1,
   unit,
   compact,
+  label,
 }: {
   value: number
   onChange: (v: number) => void
@@ -67,19 +68,22 @@ export function Stepper({
   unit?: string
   /** Narrower, for a row that also holds other controls. */
   compact?: boolean
+  /** What it sets, for a screen reader: "rest between sets". */
+  label?: string
 }) {
+  const of = label ? ` ${label}` : ''
   const clamp = (v: number) => Math.min(max, Math.max(min, v))
   const round = (v: number) => Math.round(v * 100) / 100
   return (
     <div className={'stepper' + (compact ? ' compact' : '')}>
-      <button type="button" aria-label="decrease" onClick={() => onChange(round(clamp(value - step)))}>
+      <button type="button" aria-label={`decrease${of}`} onClick={() => onChange(round(clamp(value - step)))}>
         <Minus size={20} />
       </button>
-      <div className="val">
+      <div className="val" aria-live={label ? 'polite' : undefined}>
         {value}
         {unit ? <span className="unit">{unit}</span> : null}
       </div>
-      <button type="button" aria-label="increase" onClick={() => onChange(round(clamp(value + step)))}>
+      <button type="button" aria-label={`increase${of}`} onClick={() => onChange(round(clamp(value + step)))}>
         <Plus size={20} />
       </button>
     </div>
@@ -87,21 +91,27 @@ export function Stepper({
 }
 
 export function Segmented<T extends string>({
+  label,
   options,
   value,
   onChange,
 }: {
-  options: { value: T; label: string }[]
+  /** What is being chosen — read out with every option. */
+  label: string
+  /** `say` is the option in full where its label is short: "2,5 kg". */
+  options: { value: T; label: string; say?: string }[]
   value: T
   onChange: (v: T) => void
 }) {
   return (
-    <div className="segmented">
+    <div className="segmented" role="group" aria-label={label}>
       {options.map((o) => (
         <button
           key={o.value}
           type="button"
           className={o.value === value ? 'on' : ''}
+          aria-pressed={o.value === value}
+          aria-label={`${label}, ${o.say ?? o.label}`}
           onClick={() => onChange(o.value)}
         >
           {o.label}

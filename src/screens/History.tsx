@@ -28,6 +28,8 @@ import type { SessionLog } from '../storage/types'
 
 const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
 
+const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
+
 /** "52 min · 21 sets · 9 223 kg" — whichever parts the session has. */
 function sessionFacts(s: SessionLog): string {
   const sets = s.exercises.reduce((n, e) => n + e.sets.filter((x) => x.done).length, 0)
@@ -187,12 +189,22 @@ export function History() {
                 <div className="card-title grow clip-line">{sessionTitle(s)}</div>
                 <div className="row" style={{ gap: 6, flexShrink: 0 }}>
                   {records > 0 && (
-                    <span className="chip" style={{ color: 'var(--accent-ink)' }}>
+                    <span
+                      className="chip"
+                      style={{ color: 'var(--accent-ink)' }}
+                      role="img"
+                      aria-label={plural(records, 'record')}
+                    >
                       <Trophy size={13} /> {records}
                     </span>
                   )}
                   {levelUps > 0 && (
-                    <span className="chip" style={{ color: 'var(--success)' }}>
+                    <span
+                      className="chip"
+                      style={{ color: 'var(--success)' }}
+                      role="img"
+                      aria-label={plural(levelUps, 'level-up')}
+                    >
                       <ArrowUp size={13} /> {levelUps}
                     </span>
                   )}

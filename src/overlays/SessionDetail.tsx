@@ -303,6 +303,7 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
                             max={900}
                             step={5}
                             unit="s"
+                            label={`${def.name}, set ${j + 1} seconds`}
                             onChange={(v) => patchSet(ex, j, { seconds: v })}
                           />
                         ) : (
@@ -311,6 +312,7 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
                             value={s.reps ?? 0}
                             min={0}
                             max={60}
+                            label={`${def.name}, set ${j + 1} reps`}
                             onChange={(v) => patchSet(ex, j, { reps: v })}
                           />
                         )}
