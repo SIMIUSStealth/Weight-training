@@ -138,6 +138,11 @@ export interface Settings {
   program?: Record<string, string>
   /** The weekly plan — 7 days, Mon..Sun. Missing = the default gym week. */
   weeklyPlan?: DayPlan[]
+  /**
+   * Workouts-per-week goal, oldest first, each in force from its week on — so
+   * changing it never rewrites past weeks. Missing = the default goal.
+   */
+  weeklyGoals?: { from: string; goal: number }[]
   /** Your gym's weight steps (dumbbell rack, barbell, machines/cables). */
   increments?: Partial<Increments>
   /** Keep the screen on while a workout is open. Missing = on. */
