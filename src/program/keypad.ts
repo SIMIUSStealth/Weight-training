@@ -9,6 +9,14 @@ export type PadKey = '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' |
 /** Heaviest load the keypad accepts (kg). */
 export const PAD_MAX_KG = 500
 
+/** The key a hardware keyboard's key stands for, if any. */
+export function padKeyFor(key: string, equipment: Equipment): PadKey | null {
+  if (/^[0-9]$/.test(key)) return key as PadKey
+  if (key === ',' || key === '.') return ','
+  if (key === 'Backspace' || key === 'Delete') return 'del'
+  return key === '-' && equipment === 'assisted' ? 'sign' : null
+}
+
 /** The entry a weight starts as, e.g. 22.5 → "22,5", −10 → "-10". */
 export function padEntry(weightKg: number): string {
   return String(Math.round(weightKg * 100) / 100).replace('.', ',')

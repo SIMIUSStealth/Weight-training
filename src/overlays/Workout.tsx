@@ -7,7 +7,7 @@ import {
   repTarget,
   slotFor,
 } from '../program/exercises'
-import { abProgramWeek } from '../program/plan'
+import { abProgramWeek, dayEntries, getWeeklyPlan } from '../program/plan'
 import {
   MAX_SETS,
   computeRecommendation,
@@ -29,7 +29,7 @@ import { formatSeconds } from '../program/analytics'
 import { alternatingGroup, groupRound, nextExerciseIndex } from '../program/flow'
 import { getGuide } from '../program/guides'
 import { currentBodyweight } from '../program/prefill'
-import { setsLogged } from '../program/session'
+import { isUntouched, whatsLeft } from '../program/session'
 import { lastNote, setKg } from '../program/sets'
 import { useStore } from '../store/useStore'
 import { GuideLink, MuscleChip, WeightPad } from '../ui/components'
@@ -53,9 +53,12 @@ import { AddSheet, DiscardSheet, FinishSheet, OverviewSheet, SwapSheet } from '.
 import {
   armRestAlert,
   formatClock,
+  plannedRest,
+  planRest,
   useElapsed,
   useHoldTimer,
   useRepeatTap,
+  useStrayTaps,
   useWakeLock,
 } from './workout/timers'
 
@@ -141,6 +144,10 @@ export function Workout() {
 
   const restSeconds = def?.restSeconds ?? settings.restSeconds
   const restEndsAt = place?.restEndsAt ?? null
+  const longestRest = Math.max(
+    settings.restSeconds,
+    ...exercises.map((e) => effectiveDef(getExercise(e.exerciseId), e.slot).restSeconds ?? 0),
+  )
   useEffect(() => {
     if (restEndsAt == null) return
     armRestAlert(restEndsAt, () => {
@@ -148,18 +155,24 @@ export function Workout() {
       return now.settings.restAlert && now.place?.restEndsAt === restEndsAt
     })
   }, [restEndsAt])
+  const restFor = (seconds: number) => {
+    const endsAt = Date.now() + seconds * 1000
+    planRest(endsAt, seconds)
+    setRestEnd(endsAt)
+  }
   const startRest = () => {
     if (settings.restAlert) primeAudio()
-    setRestEnd(Date.now() + restSeconds * 1000)
+    restFor(restSeconds)
   }
   const isRepeatTap = useRepeatTap()
-  const holdTimer = useHoldTimer(target, settings.restAlert, (setIndex, seconds) => {
+  const holdTimer = useHoldTimer(def?.id, target, settings.restAlert, (setIndex, seconds) => {
     if (!def) return
     // Stamped afresh, so a set done again counts as the latest one.
     updateSet(def.id, setIndex, { seconds, done: true, at: new Date().toISOString() })
     startRest()
   })
   const hold = holdTimer.hold
+  const dropStrayTap = useStrayTaps(def?.id)
   useWakeLock(settings.keepAwake !== false)
 
   useEffect(() => {
@@ -224,7 +237,6 @@ export function Workout() {
     goToExercise(exercises[Math.min(exercises.length - 1, Math.max(0, next))].exerciseId)
     setShowForm(false)
     setShowWarmup(false)
-    holdTimer.abandon()
   }
 
   const attemptFinish = () => {
@@ -232,13 +244,17 @@ export function Workout() {
     else setSheet({ name: 'finish' })
   }
 
-  // Nothing logged: nothing to lose, so no question asked.
+  // Nothing done to it: nothing to lose, so no question asked.
   const attemptDiscard = () => {
-    if (setsLogged(activeSession) === 0) cancelSession()
+    const day = getWeeklyPlan(settings.weeklyPlan)[activeSession.weekday ?? -1]
+    const planned = day ? dayEntries(day, settings.program).map((e) => e.def.id) : []
+    if (isUntouched(activeSession, planned)) cancelSession()
     else setSheet({ name: 'discard' })
   }
 
   const nextIndex = nextExerciseIndex(exercises, index)
+  // Only optional work left: finishing is the main offer, as on its sheet.
+  const optionalNext = nextIndex != null && whatsLeft(activeSession).onlyOptional
   const group = alternatingGroup(exercises, index)
   const block = blockFor(def.id, exLog.slot)
   const slot = slotFor(def.id, exLog.slot)
@@ -281,7 +297,7 @@ export function Workout() {
   const padSet = sheet?.name === 'weight' ? sheet.setIndex : null
 
   return (
-    <div className="overlay">
+    <div className="overlay" onClickCapture={dropStrayTap}>
       <div className="overlay-head">
         <div className="row between">
           <button className="icon-btn" onClick={closeOverlay} aria-label="minimize">
@@ -482,6 +498,7 @@ export function Workout() {
               def={def}
               exLog={exLog}
               rec={rec}
+              increments={increments}
               loaded={loaded}
               bodyweightKg={currentBodyweight(bodyStats, settings)}
               onReps={(i, v) => updateSet(def.id, i, { reps: v })}
@@ -496,7 +513,7 @@ export function Workout() {
         <div className="row" style={{ gap: 8, margin: '-4px 0 10px' }}>
           <button
             className="btn btn-sm btn-ghost grow"
-            disabled={exLog.sets.length <= 1 || exLog.sets.every((s) => s.done)}
+            disabled={exLog.sets.length <= 1 || exLog.sets.every((s) => s.done) || hold != null}
             onClick={() => removeSetFromSession(def.id)}
           >
             <Minus size={16} /> Remove set
@@ -603,12 +620,23 @@ export function Workout() {
         {restEndsAt != null && (
           <RestBar
             endsAt={restEndsAt}
+            planned={plannedRest(restEndsAt, longestRest)}
+            onClockBack={(end) => restFor((end - Date.now()) / 1000)}
             onBump={() => {
               if (settings.restAlert) primeAudio()
-              setRestEnd(Math.max(restEndsAt, Date.now()) + 15_000)
+              restFor(Math.max(0, (restEndsAt - Date.now()) / 1000) + 15)
             }}
             onStop={() => setRestEnd(null)}
           />
+        )}
+        {optionalNext && (
+          <button
+            className="btn btn-sm btn-block"
+            style={{ marginBottom: 8 }}
+            onClick={() => go(nextIndex)}
+          >
+            Optional: {getExercise(exercises[nextIndex].exerciseId).name}
+          </button>
         )}
         <div className="row" style={{ gap: 10 }}>
           <button
@@ -620,7 +648,7 @@ export function Workout() {
           >
             <ChevronLeft size={22} />
           </button>
-          {nextIndex == null ? (
+          {nextIndex == null || optionalNext ? (
             <button className="btn btn-success btn-lg grow" onClick={attemptFinish}>
               Finish workout
             </button>

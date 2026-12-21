@@ -2,9 +2,9 @@
 // behind the workout screen.
 
 import type { ExerciseDef } from './exercises'
-import { isRelativeLoad } from './ladder'
+import { isRelativeLoad, ladderFor, type Increments } from './ladder'
 import { setKg } from './sets'
-import type { BodyStat, SessionLog, Settings } from '../storage/types'
+import type { BodyStat, ExerciseLog, SessionLog, Settings } from '../storage/types'
 
 /** Bodyweight to reckon with: the latest one logged, else the one in Settings. */
 export function currentBodyweight(
@@ -27,7 +27,8 @@ const FIXED_DROP = 3
  * round), rounded down and kept inside the rep range. A fixed target has no
  * range to drop into, so it may open a few reps short — or ticking it through
  * would log reps nobody did and level the lift up again. A load relative to
- * bodyweight counts the bodyweight too; without one, the bottom of the range.
+ * bodyweight counts the bodyweight too; without one, the bottom of the range,
+ * or a rep less for each step up to a fixed target.
  */
 export function prefillReps({
   def,
@@ -35,6 +36,7 @@ export function prefillReps({
   lastReps,
   lastKg,
   bodyweightKg,
+  increments,
 }: {
   def: Pick<ExerciseDef, 'equipment' | 'repMin' | 'repMax'>
   /** The set's load now. */
@@ -43,18 +45,64 @@ export function prefillReps({
   lastReps?: number
   lastKg?: number
   bodyweightKg?: number
+  /** The steps the load climbs by. */
+  increments?: Increments
 }): number {
   if (lastReps == null) return def.repMin
   if (lastKg == null || kg <= lastKg + 1e-9) return lastReps
+  const fixed = def.repMin === def.repMax
+  const floor = fixed ? Math.max(1, def.repMin - FIXED_DROP) : def.repMin
   const relative = isRelativeLoad(def.equipment)
-  if (relative && !bodyweightKg) return def.repMin
+  if (relative && !bodyweightKg) {
+    if (!fixed) return def.repMin
+    const steps = ladderFor(def.equipment, increments).filter(
+      (rung) => rung > lastKg + 1e-9 && rung <= kg + 1e-9,
+    ).length
+    return Math.min(def.repMax, Math.max(floor, lastReps - Math.max(1, steps)))
+  }
   const body = relative ? bodyweightKg! : 0
   if (lastReps <= 0 || body + lastKg <= 0) return def.repMin
   const oneRM = (body + lastKg) * (1 + lastReps / 30)
   const reps = Math.floor(30 * (oneRM / (body + kg) - 1) + 1e-9)
-  const floor =
-    def.repMin === def.repMax ? Math.max(1, def.repMin - FIXED_DROP) : def.repMin
   return Math.min(def.repMax, Math.max(floor, reps))
+}
+
+/**
+ * The reps every row of an exercise shows: what was entered, else the pre-fill
+ * from that set last time — or, for a set never done before (one just added),
+ * from the row above it.
+ */
+export function rowReps({
+  def,
+  log,
+  lastSets,
+  lastLoads,
+  bodyweightKg,
+  increments,
+}: {
+  def: Pick<ExerciseDef, 'equipment' | 'repMin' | 'repMax'>
+  log: ExerciseLog
+  lastSets: number[]
+  lastLoads: number[]
+  bodyweightKg?: number
+  increments?: Increments
+}): number[] {
+  const out: number[] = []
+  log.sets.forEach((s, i) => {
+    const above = i > 0 ? log.sets[i - 1] : undefined
+    out.push(
+      s.reps ??
+        prefillReps({
+          def,
+          kg: setKg(log, s),
+          lastReps: lastSets[i] ?? out[i - 1],
+          lastKg: lastLoads[i] ?? (above && setKg(log, above)),
+          bodyweightKg,
+          increments,
+        }),
+    )
+  })
+  return out
 }
 
 export interface PastLift {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { padEntry, padPress, padValue, type PadKey } from './keypad'
+import { padEntry, type PadKey, padKeyFor, padPress, padValue } from './keypad'
 
 const type = (keys: PadKey[], start = '', fresh = false) =>
   keys.reduce((e, k, i) => padPress(e, k, fresh && i === 0), start)
@@ -41,5 +41,14 @@ describe('weight keypad', () => {
     expect(padValue('-15', 'assisted')).toBe(-15)
     expect(padValue('-15', 'bodyweight')).toBeNull()
     expect(padValue('7,', 'cable')).toBe(7)
+  })
+})
+
+describe('padKeyFor', () => {
+  it('maps a hardware keyboard onto the keypad', () => {
+    const keys = ['7', ',', '.', 'Backspace', 'Delete', '-', 'Enter', 'a', 'F1', 'ArrowLeft']
+    const map = (e: 'barbell' | 'assisted') => keys.map((k) => padKeyFor(k, e))
+    expect(map('barbell')).toEqual(['7', ',', ',', 'del', 'del', null, null, null, null, null])
+    expect(padKeyFor('-', 'assisted')).toBe('sign')
   })
 })

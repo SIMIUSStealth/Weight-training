@@ -42,6 +42,21 @@ export function isUntouchedLeftover(active: SessionLog | null): boolean {
   return !!active && (active.part ?? 1) > 1 && !active.exercises.some(started)
 }
 
+/**
+ * Whether discarding the workout loses nothing: no set logged or filled in, no
+ * note, no exercise the day's plan doesn't have, and not the later part of a
+ * split, whose exercises were kept on purpose.
+ */
+export function isUntouched(session: SessionLog, plannedIds: string[]): boolean {
+  if ((session.part ?? 1) > 1) return false
+  return session.exercises.every(
+    (e) =>
+      plannedIds.includes(e.exerciseId) &&
+      !e.note?.trim() &&
+      e.sets.every((s) => !s.done && s.reps == null && s.seconds == null && s.weightKg == null),
+  )
+}
+
 /** Whether an exercise is optional where it sits in this workout. */
 function isOptional(e: ExerciseLog): boolean {
   return !!(slotFor(e.exerciseId, e.slot)?.optional || blockFor(e.exerciseId, e.slot)?.optional)
@@ -54,17 +69,27 @@ export interface WhatsLeft {
   untouched: number
   /** Sets not logged, across the whole workout. */
   setsLeft: number
-  /** Something is untouched, and all of it is optional. */
+  /** Of those, in exercises already started. */
+  startedSetsLeft: number
+  /**
+   * Sets are left, all of them in optional exercises, and the required ones are
+   * done. A workout of nothing but optional exercises was chosen for them.
+   */
   onlyOptional: boolean
 }
 
 /** What finishing now would leave undone. */
 export function whatsLeft(session: SessionLog): WhatsLeft {
   const untouched = session.exercises.filter((e) => !started(e))
+  const open = session.exercises.filter((e) => e.sets.some((s) => !s.done))
+  const left = (some: ExerciseLog[]) =>
+    some.reduce((n, e) => n + e.sets.filter((s) => !s.done).length, 0)
   return {
     performed: session.exercises.length - untouched.length,
     untouched: untouched.length,
-    setsLeft: session.exercises.reduce((n, e) => n + e.sets.filter((s) => !s.done).length, 0),
-    onlyOptional: untouched.length > 0 && untouched.every(isOptional),
+    setsLeft: left(open),
+    startedSetsLeft: left(open.filter(started)),
+    onlyOptional:
+      open.length > 0 && open.every(isOptional) && !session.exercises.every(isOptional),
   }
 }

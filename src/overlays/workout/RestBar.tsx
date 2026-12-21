@@ -7,14 +7,20 @@ import { formatClock, useRestLeft } from './timers'
 
 export function RestBar({
   endsAt,
+  planned,
+  onClockBack,
   onBump,
   onStop,
 }: {
   endsAt: number
+  /** The rest's full length in seconds. */
+  planned: number
+  /** The clock was set back: the end to use instead. */
+  onClockBack: (endsAt: number) => void
   onBump: () => void
   onStop: () => void
 }) {
-  const left = useRestLeft(endsAt)
+  const left = useRestLeft(endsAt, planned, onClockBack)
   const over = left <= 0
   return (
     <div className={'rest-sheet' + (over ? ' over' : '')}>

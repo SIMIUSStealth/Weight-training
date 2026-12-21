@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { currentBodyweight, prefillReps, recentSessions } from './prefill'
-import type { SessionLog } from '../storage/types'
+import { currentBodyweight, prefillReps, recentSessions, rowReps } from './prefill'
+import type { SessionLog, SetLog } from '../storage/types'
 
 const bar = { equipment: 'barbell', repMin: 5, repMax: 10 } as const
 const assisted = { equipment: 'assisted', repMin: 5, repMax: 8 } as const
@@ -41,9 +41,41 @@ describe('prefillReps', () => {
     expect(prefillReps({ ...set, kg: -10 })).toBe(8) // same help: as last time
   })
 
+  it('assisted at a fixed target, no bodyweight known: a rep less per step', () => {
+    const dip = { equipment: 'assisted', repMin: 8, repMax: 8 } as const
+    const at = (kg: number, lastKg = -14) => prefillReps({ def: dip, kg, lastReps: 8, lastKg })
+    expect(at(-12)).toBe(7)
+    expect(at(-10)).toBe(6)
+    expect(at(-8)).toBe(5)
+    expect(at(0)).toBe(5) // three reps at most, as at any fixed target
+    expect(at(-14)).toBe(8)
+    expect(at(-13)).toBe(7) // between two steps is still harder
+  })
+
   it('belt: from bodyweight to added weight', () => {
     const belt = { ...assisted, equipment: 'bodyweight' as const }
     expect(prefillReps({ def: belt, kg: 2.5, lastReps: 8, lastKg: 0, bodyweightKg: 80 })).toBe(6)
+  })
+})
+
+describe('rowReps', () => {
+  const fixed = { equipment: 'dumbbell', repMin: 10, repMax: 10 } as const
+  const log = (sets: SetLog[]) => ({ exerciseId: 'x', weightKg: 20, sets })
+  const todo: SetLog = { done: false }
+  const last = { lastSets: [10, 10, 10], lastLoads: [18, 18, 18] }
+
+  it('an added set opens like the one above it, not at the full target', () => {
+    const rows = rowReps({ def: fixed, log: log([todo, todo, todo, todo]), ...last })
+    expect(rows[2]).toBeLessThan(10)
+    expect(rows[3]).toBe(rows[2])
+    const done = { done: true, reps: 6 }
+    expect(rowReps({ def: fixed, log: log([done, done, done, todo]), ...last })[3]).toBe(6)
+  })
+
+  it('and allows for a heavier load than the one above', () => {
+    const heavier = { done: false, weightKg: 22 }
+    const rows = rowReps({ def: fixed, log: log([{ done: true, reps: 10 }, heavier]), lastSets: [], lastLoads: [] })
+    expect(rows).toEqual([10, 7])
   })
 })
 

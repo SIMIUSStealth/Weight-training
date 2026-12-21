@@ -4,7 +4,7 @@
 // which would stretch rests and mis-measure logged holds. State holds only the
 // displayed seconds; the intervals bail out of re-renders between changes.
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import { beep, primeAudio, vibrate } from './audio'
 
 /** Seconds of rest left at `now`; zero and below = over, counting up. */
@@ -45,11 +45,44 @@ export function armRestAlert(endsAt: number, wanted: () => boolean): void {
   )
 }
 
-/** Seconds of rest left (negative = over by), re-rendering once a second. */
-export function useRestLeft(endsAt: number): number {
-  const [left, setLeft] = useState(() => restLeft(endsAt))
+/**
+ * When a rest ends, held to its planned length: a clock set back would add the
+ * hours it lost.
+ */
+export function cappedRestEnd(endsAt: number, plannedSeconds: number, now = Date.now()): number {
+  return Math.min(endsAt, now + plannedSeconds * 1000)
+}
+
+let plan: { endsAt: number; seconds: number } | null = null
+
+/** Remember how long the rest that ends at `endsAt` was set to. */
+export function planRest(endsAt: number, seconds: number): void {
+  plan = { endsAt, seconds }
+}
+
+/** How long that rest was set to, or `fallback` (after a reload). */
+export function plannedRest(endsAt: number, fallback: number): number {
+  return plan?.endsAt === endsAt ? plan.seconds : fallback
+}
+
+/**
+ * Seconds of rest left (negative = over by), re-rendering once a second.
+ * `onClockBack` gets the new end when the clock was set back.
+ */
+export function useRestLeft(
+  endsAt: number,
+  planned: number,
+  onClockBack: (endsAt: number) => void,
+): number {
+  const [left, setLeft] = useState(() => restLeft(cappedRestEnd(endsAt, planned)))
+  const clockBack = useRef(onClockBack)
+  clockBack.current = onClockBack
   useEffect(() => {
-    const update = () => setLeft(restLeft(endsAt))
+    const update = () => {
+      const end = cappedRestEnd(endsAt, planned)
+      setLeft(restLeft(end))
+      if (end < endsAt) clockBack.current(end)
+    }
     update()
     const iv = setInterval(update, 250)
     document.addEventListener('visibilitychange', update)
@@ -57,7 +90,7 @@ export function useRestLeft(endsAt: number): number {
       clearInterval(iv)
       document.removeEventListener('visibilitychange', update)
     }
-  }, [endsAt])
+  }, [endsAt, planned])
   return left
 }
 
@@ -77,6 +110,30 @@ export function useRepeatTap(): (key: string) => boolean {
   }, [])
 }
 
+const STRAY_TAP_MS = 350
+
+/** Whether a tap comes too soon after the screen changed to be meant for it. */
+export function isStrayTap(shownAt: number, now: number): boolean {
+  return now - shownAt < STRAY_TAP_MS
+}
+
+/**
+ * For onClickCapture: swallows the second tap of a double tap when the first
+ * one changed what is on screen (Start, Next), so it doesn't hit whatever
+ * landed under the finger. A click without a pointer (a key) has no detail.
+ */
+export function useStrayTaps(screen: string | undefined): (e: MouseEvent) => void {
+  const shownAt = useRef(-Infinity)
+  useLayoutEffect(() => {
+    shownAt.current = performance.now()
+  }, [screen])
+  return useCallback((e: MouseEvent) => {
+    if (e.detail === 0 || !isStrayTap(shownAt.current, performance.now())) return
+    e.preventDefault()
+    e.stopPropagation()
+  }, [])
+}
+
 const READY_SECONDS = 3
 
 export interface Hold {
@@ -90,24 +147,27 @@ export interface HoldTimer {
   start: (setIndex: number) => void
   /** Stop early: cancels the get-ready, or logs what was held so far. */
   stop: () => void
-  /** Drop a set in progress without logging it (moving to another exercise). */
-  abandon: () => void
 }
 
 /**
  * A timed set: 3-2-1 get-ready, then count DOWN from the target. Both phases
  * are measured from the wall clock so the logged seconds are real seconds.
- * `onLogged` gets the set, the seconds held, and whether it ran to the end.
+ * `onLogged` gets the set and the seconds held. The set belongs to the exercise
+ * on screen: leave it, swap it or remove it, and the set is dropped unlogged.
  */
 export function useHoldTimer(
+  exerciseId: string | undefined,
   target: number,
   alert: boolean,
-  onLogged: (setIndex: number, seconds: number, full: boolean) => void,
+  onLogged: (setIndex: number, seconds: number) => void,
 ): HoldTimer {
   const [hold, setHold] = useState<Hold | null>(null)
   const phaseStartRef = useRef(0)
   const onLoggedRef = useRef(onLogged)
   onLoggedRef.current = onLogged
+
+  // Before the screen paints, so no tick can land on the next exercise.
+  useLayoutEffect(() => () => setHold(null), [exerciseId])
 
   const phase = hold?.phase
   const setIndex = hold?.setIndex
@@ -135,7 +195,7 @@ export function useHoldTimer(
             vibrate(220)
             beep()
           }
-          onLoggedRef.current(setIndex, target, true)
+          onLoggedRef.current(setIndex, target)
         } else {
           setHold((h) => (h && h.display !== remaining ? { ...h, display: remaining } : h))
         }
@@ -155,12 +215,10 @@ export function useHoldTimer(
     setHold(null)
     if (hold.phase === 'ready') return
     const elapsed = Math.round((Date.now() - phaseStartRef.current) / 1000)
-    onLoggedRef.current(hold.setIndex, Math.max(1, Math.min(target, elapsed)), false)
+    onLoggedRef.current(hold.setIndex, Math.max(1, Math.min(target, elapsed)))
   }
 
-  const abandon = useCallback(() => setHold(null), [])
-
-  return { hold, start, stop, abandon }
+  return { hold, start, stop }
 }
 
 /** "42:07", or "1:02:07" past the hour. */

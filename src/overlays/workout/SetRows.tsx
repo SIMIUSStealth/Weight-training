@@ -4,8 +4,8 @@
 
 import { Fragment } from 'react'
 import type { ExerciseDef } from '../../program/exercises'
-import { formatLoadShort } from '../../program/ladder'
-import { prefillReps } from '../../program/prefill'
+import { formatLoadShort, type Increments } from '../../program/ladder'
+import { rowReps } from '../../program/prefill'
 import type { Recommendation } from '../../program/progression'
 import { formatSeconds } from '../../program/analytics'
 import { setKg } from '../../program/sets'
@@ -38,6 +38,7 @@ export function RepRows({
   def,
   exLog,
   rec,
+  increments,
   loaded,
   bodyweightKg,
   onReps,
@@ -48,6 +49,7 @@ export function RepRows({
   def: ExerciseDef
   exLog: ExerciseLog
   rec: Recommendation
+  increments?: Increments
   loaded: boolean
   /** For the reps to expect at a heavier load on a bodyweight lift. */
   bodyweightKg?: number
@@ -60,6 +62,8 @@ export function RepRows({
 }) {
   // The set you're on: its effort chips log it in one tap.
   const current = exLog.sets.findIndex((s) => !s.done)
+  const { lastSets, lastLoads } = rec
+  const rows = rowReps({ def, log: exLog, lastSets, lastLoads, bodyweightKg, increments })
   return (
     <>
       <div className="set-head">
@@ -70,15 +74,7 @@ export function RepRows({
       </div>
       {exLog.sets.map((s, i) => {
         const kg = setKg(exLog, s)
-        const value =
-          s.reps ??
-          prefillReps({
-            def,
-            kg,
-            lastReps: rec.lastSets[i],
-            lastKg: rec.lastLoads[i],
-            bodyweightKg,
-          })
+        const value = rows[i]
         const own = Math.abs(kg - exLog.weightKg) > 1e-9
         return (
           <Fragment key={i}>

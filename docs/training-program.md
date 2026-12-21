@@ -220,7 +220,11 @@ next changes, then moves to a weight the machine has.
 3. All sets at the top → **next rung** next session: the next plate,
    dumbbell, pin or bell — or, on an assisted lift, **less assistance**
    (14 → 12 → … → 2 kg assist → bodyweight → +2,5 kg on a belt).
-4. Reps drop after a jump — expected. Build back to the top, jump again.
+4. Reps drop after a jump — expected. Build back to the top, jump again. The workout
+   opens each set at the reps your last one predicts at the new load. A fixed target
+   like 3 × 8 opens at most 3 reps short of it; on an assisted or belt lift, where the
+   prediction needs your bodyweight and none is entered, 1 rep less per step up. A set
+   you add opens like the one above it.
 
 Special cases:
 

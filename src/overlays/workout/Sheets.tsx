@@ -357,15 +357,21 @@ export function SwapSheet({
   )
 }
 
-/** Asked before a workout with logged sets is thrown away. */
+/** Asked before a workout with something in it is thrown away. */
 export function DiscardSheet({ onClose }: { onClose: () => void }) {
   const active = useStore((s) => s.activeSession)
   const cancelSession = useStore((s) => s.cancelSession)
   if (!active) return null
+  const logged = setsLogged(active)
   return (
     <Modal title="Discard this workout?" onClose={onClose}>
       <p className="small muted" style={{ marginTop: 0 }}>
-        {countSets(setsLogged(active), 'logged set')} will be deleted. This can&rsquo;t be undone.
+        {logged > 0
+          ? `${countSets(logged, 'logged set')} will be deleted.`
+          : (active.part ?? 1) > 1
+            ? 'The exercises you saved for later will be dropped. What you already finished stays in your history.'
+            : 'No sets are logged, but what you changed or noted in it will be lost.'}{' '}
+        This can&rsquo;t be undone.
       </p>
       <button className="btn btn-block" onClick={onClose}>
         Keep the workout
@@ -378,7 +384,7 @@ export function DiscardSheet({ onClose }: { onClose: () => void }) {
           cancelSession()
         }}
       >
-        Discard {countSets(setsLogged(active), 'logged set')}
+        Discard {logged > 0 ? countSets(logged, 'logged set') : 'workout'}
       </button>
     </Modal>
   )
@@ -396,7 +402,7 @@ export function FinishSheet({ onClose }: { onClose: () => void }) {
   const splitSession = useStore((s) => s.splitSession)
   const cancelSession = useStore((s) => s.cancelSession)
   if (!active) return null
-  const { performed, untouched, setsLeft, onlyOptional } = whatsLeft(active)
+  const { performed, untouched, setsLeft, startedSetsLeft, onlyOptional } = whatsLeft(active)
   const total = active.exercises.length
   const part = active.part ?? 1
   const act = (action: () => unknown) => () => {
@@ -474,7 +480,9 @@ export function FinishSheet({ onClose }: { onClose: () => void }) {
           </>
         ) : (
           <>
-            You&rsquo;ve done {performed} of {total} exercises. Save the remaining {untouched} as{' '}
+            You&rsquo;ve {startedSetsLeft ? 'started' : 'done'} {performed} of {total} exercises
+            {startedSetsLeft > 0 && <>, with {countSets(startedSetsLeft)} still to do in them</>}.
+            Save the {startedSetsLeft ? 'other' : 'remaining'} {untouched} as{' '}
             <strong>Part {part + 1}</strong> to finish later — it still counts as one workout for
             the week.
           </>

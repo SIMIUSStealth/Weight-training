@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isUntouchedLeftover, placeFor, shouldReopen, whatsLeft } from './session'
+import { isUntouched, isUntouchedLeftover, placeFor, shouldReopen, whatsLeft } from './session'
 import type { SessionLog, SetLog } from '../storage/types'
 
 const NOW = Date.parse('2026-12-21T18:00:00Z')
@@ -50,18 +50,59 @@ describe('isUntouchedLeftover', () => {
   })
 })
 
+describe('isUntouched', () => {
+  const planned = ['db-bench-press', 'machine-ab-crunch', 'biceps-curl']
+  const fresh = workout([todo, todo], [todo], [todo])
+  const withPress = (patch: object) => ({
+    ...fresh,
+    exercises: fresh.exercises.map((e, i) => (i === 0 ? { ...e, ...patch } : e)),
+  })
+
+  it('is a workout just as the plan made it', () => {
+    expect(isUntouched(fresh, planned)).toBe(true)
+    expect(isUntouched(withPress({ note: '  ' }), planned)).toBe(true)
+  })
+
+  it('is not one with a set, reps, a note, another exercise, or a part 1 behind it', () => {
+    expect(isUntouched(workout([did(1)], [todo], [todo]), planned)).toBe(false)
+    expect(isUntouched(withPress({ sets: [{ done: false, reps: 9 }] }), planned)).toBe(false)
+    expect(isUntouched(withPress({ note: 'sore elbow' }), planned)).toBe(false)
+    expect(isUntouched(withPress({ exerciseId: 'bench-press' }), planned)).toBe(false)
+    expect(isUntouched(workout([todo], [todo], [todo], 2), planned)).toBe(false)
+  })
+})
+
 describe('whatsLeft', () => {
   it('counts what is unlogged and spots when only optional work is left', () => {
-    expect(whatsLeft(workout([did(9), todo], [did(5)], [todo, todo]))).toEqual({
+    expect(whatsLeft(workout([did(9), did(8)], [did(5)], [todo, todo]))).toEqual({
       performed: 2,
       untouched: 1,
-      setsLeft: 3,
+      setsLeft: 2,
+      startedSetsLeft: 0,
       onlyOptional: true,
     })
+    // One optional set done: what is left is still optional.
+    expect(whatsLeft(workout([did(9)], [did(5)], [did(2), todo])).onlyOptional).toBe(true)
     expect(whatsLeft(workout([did(9)], [todo], [todo])).onlyOptional).toBe(false)
     expect(whatsLeft(workout([did(9), todo], [did(5)], [did(2)]))).toMatchObject({
       untouched: 0,
       setsLeft: 1,
+      onlyOptional: false,
+    })
+    expect(whatsLeft(workout([did(9)], [did(5)], [did(2)])).onlyOptional).toBe(false)
+  })
+
+  it('a workout of optional exercises alone is not "only optional work left"', () => {
+    const curls = workout([], [], [did(2), todo]).exercises.slice(2)
+    expect(whatsLeft({ ...workout([], [], []), exercises: curls }).onlyOptional).toBe(false)
+  })
+
+  it('a required exercise started but not finished is not optional work', () => {
+    expect(whatsLeft(workout([did(9), todo, todo], [did(5), todo], [todo, todo]))).toEqual({
+      performed: 2,
+      untouched: 1,
+      setsLeft: 5,
+      startedSetsLeft: 3,
       onlyOptional: false,
     })
   })

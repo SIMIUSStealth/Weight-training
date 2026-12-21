@@ -3,6 +3,7 @@ import type { Muscle } from '../program/exercises'
 import { getGuide } from '../program/guides'
 import { padEntry, padPress, padValue, type PadKey } from '../program/keypad'
 import { formatLoad, type Equipment } from '../program/ladder'
+import { usePadKeys } from './usePadKeys'
 import { Alert, ArrowUp, ExternalLink, Info, Minus, Plus, X } from './icons'
 
 const MUSCLE_COLOR: Record<Muscle, string> = {
@@ -261,6 +262,7 @@ export function WeightPad({
     setFresh(false)
   }
   const value = padValue(entry, equipment)
+  usePadKeys(equipment, press, () => value !== null && onSet(value))
   const assisted = equipment === 'assisted'
   return (
     <Modal title={title} onClose={onClose}>

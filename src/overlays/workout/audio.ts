@@ -29,9 +29,14 @@ export function primeAudio() {
   }
 }
 
+/**
+ * Sound now or not at all: on audio the phone has suspended, a tone would wait
+ * for the next tap and play then, long after the rest it was for.
+ */
 export function beep(freq = 880, dur = 0.45) {
   try {
-    const ctx = audioCtx()
+    const ctx = sharedAudioCtx
+    if (ctx?.state !== 'running') return
     const o = ctx.createOscillator()
     const g = ctx.createGain()
     o.connect(g)

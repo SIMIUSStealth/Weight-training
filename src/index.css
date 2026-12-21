@@ -1227,6 +1227,27 @@ a {
   flex-shrink: 0;
 }
 
+/* Over an open page it takes its own room at the top, so it covers no button
+   of that page (Finish, back). What is under the page is hidden meanwhile. */
+.app:has(> .overlay ~ .save-error) > :not(.overlay, .save-error) {
+  display: none;
+}
+.app > .overlay ~ .save-error {
+  position: static;
+  order: -1;
+  flex-shrink: 0;
+  transform: none;
+  margin: calc(var(--safe-top) + 8px) auto 8px;
+}
+.app:has(> .save-error) > .overlay {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  --safe-top: 0px;
+}
+
 /* ---------- exercise picker: search, muscle filter, grouped list ---------- */
 
 .search-box {
