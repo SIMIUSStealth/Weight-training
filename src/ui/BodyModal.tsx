@@ -1,6 +1,6 @@
 // Log today's body & recovery numbers — bodyweight, protein, sleep.
 
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { localDateKey } from '../program/history'
 import { Modal } from './components'
 import type { BodyStat } from '../storage/types'
@@ -19,6 +19,7 @@ export function BodyModal({
   onClose: () => void
   onSave: (stat: BodyStat) => void
 }) {
+  const id = useId()
   const [bw, setBw] = useState(initial?.bodyweightKg?.toString() ?? '')
   const [protein, setProtein] = useState(initial?.proteinG?.toString() ?? '')
   const [sleep, setSleep] = useState(initial?.sleepHours?.toString() ?? '')
@@ -31,8 +32,9 @@ export function BodyModal({
   return (
     <Modal title="Log today" onClose={onClose}>
       <div className="field">
-        <label>Bodyweight (kg)</label>
+        <label htmlFor={`${id}bw`}>Bodyweight (kg)</label>
         <input
+          id={`${id}bw`}
           className="input"
           type="number"
           inputMode="decimal"
@@ -42,8 +44,9 @@ export function BodyModal({
         />
       </div>
       <div className="field">
-        <label>Protein (g)</label>
+        <label htmlFor={`${id}protein`}>Protein (g)</label>
         <input
+          id={`${id}protein`}
           className="input"
           type="number"
           inputMode="numeric"
@@ -53,8 +56,9 @@ export function BodyModal({
         />
       </div>
       <div className="field">
-        <label>Sleep (hours)</label>
+        <label htmlFor={`${id}sleep`}>Sleep (hours)</label>
         <input
+          id={`${id}sleep`}
           className="input"
           type="number"
           inputMode="decimal"

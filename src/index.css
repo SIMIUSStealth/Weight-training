@@ -10,16 +10,17 @@
   /* text */
   --text: #131720;
   --muted: #5a6573;
-  --faint: #97a1af;
+  --faint: #616c7a;
 
   /* brand accent — amber. fill vs ink (text/icon on white). */
   --accent: #f5a623;
   --accent-press: #e0930f;
   --accent-ink: #b4530a;
+  --accent-dim: #fef4e4;
   --on-accent: #2a1505;
 
   /* semantic */
-  --success: #15924f;
+  --success: #0e7a40;
   --success-dim: #e6f5ec;
   --danger: #d92d20;
   --info: #2563eb;
@@ -87,6 +88,52 @@ select {
 .stepper .val {
   font-family: var(--font-display);
   letter-spacing: -0.01em;
+}
+
+/* read out, not shown */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/*
+ * Every control can be hit in at least 44 × 44 px, however small it is drawn:
+ * an invisible layer, centred on it, makes up the difference. Keep enough room
+ * around small controls that two of these never overlap.
+ */
+.hit,
+.btn,
+.icon-btn,
+.ex-pill,
+.rir-chip,
+.set-check,
+.coach-line,
+.stepper button,
+.pick-sort button,
+.search-box button {
+  position: relative;
+}
+.hit::after,
+.btn::after,
+.icon-btn::after,
+.ex-pill::after,
+.rir-chip::after,
+.set-check::after,
+.coach-line::after,
+.stepper button::after,
+.pick-sort button::after,
+.search-box button::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
 }
 
 /* ---------- app shell ---------- */
@@ -412,7 +459,7 @@ h1 {
   color: #14713c;
 }
 .coach-stall {
-  background: #fdf1de;
+  background: var(--accent-dim);
   border-color: #f4d8a6;
   color: #8a5a06;
 }
@@ -431,7 +478,12 @@ h1 {
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  overflow: hidden;
+}
+.stepper button:first-child {
+  border-radius: 10px 0 0 10px;
+}
+.stepper button:last-child {
+  border-radius: 0 10px 10px 0;
 }
 .stepper button {
   background: none;
@@ -510,12 +562,16 @@ h1 {
   color: #ffffff;
 }
 
-/* reps-in-reserve (effort) strip, shown under a completed rep set */
+.set-row.rated {
+  padding-bottom: 6px;
+}
+
+/* reps-in-reserve (effort) strip, under a done set and the one you're on */
 .rir-strip {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 0 10px 64px;
+  padding: 0 0 5px 64px;
 }
 .rir-label {
   font-size: 10.5px;
@@ -529,8 +585,10 @@ h1 {
   background: var(--surface-2);
   color: var(--muted);
   border-radius: 999px;
-  padding: 3px 11px;
-  font-size: 12px;
+  min-width: 40px;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 13px;
   font-weight: 700;
 }
 .rir-chip.on {
@@ -604,7 +662,7 @@ h1 {
   text-decoration: none;
   color: var(--accent-ink);
   background: var(--surface);
-  margin-top: 8px;
+  margin-top: 10px;
 }
 
 /* ---------- workout exercise strip ---------- */
@@ -613,8 +671,9 @@ h1 {
   display: flex;
   gap: 6px;
   overflow-x: auto;
-  margin: 10px -16px 0;
-  padding: 0 16px 2px;
+  /* the padding is room for the pills' hit areas, which the strip would clip */
+  margin: 3px -16px -5px;
+  padding: 7px 16px;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
 }
@@ -636,6 +695,12 @@ h1 {
   font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
+}
+/* pills that wrap: rows far enough apart for a 44 px hit area each */
+.pill-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 13px 6px;
 }
 .ex-pill .nm {
   overflow: hidden;
@@ -765,11 +830,29 @@ h1 {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 12px 14px;
+  padding: 7px 14px;
+  margin-bottom: 10px;
   box-shadow: var(--shadow);
   display: flex;
   align-items: center;
   gap: 12px;
+}
+.rest-sheet .btn {
+  min-height: 44px;
+}
+/* rest is over: stays up, counting, until the next set */
+.rest-sheet.over {
+  background: var(--accent-dim);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.rest-over {
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+.rest-sheet.over .rest-time {
+  line-height: 1.1;
 }
 .rest-time {
   font-size: 26px;
@@ -930,15 +1013,100 @@ a {
   color: var(--accent-ink);
   background: var(--surface);
 }
-.stepper.compact button {
-  width: 40px;
+.stepper.compact {
+  flex: 0 1 132px;
 }
 .stepper.compact .val {
-  min-width: 42px;
+  flex: 1;
+  min-width: 0;
 }
 .card > .rir-strip {
   padding-left: 58px;
   flex-wrap: nowrap;
+}
+@media (max-width: 374px) {
+  .overlay-body > .card {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .set-head,
+  .card > .set-row {
+    gap: 6px;
+  }
+  .set-head .c-meta,
+  .set-meta {
+    width: 38px;
+  }
+  .set-head .c-kg,
+  .set-kg {
+    width: 58px;
+  }
+  .set-kg {
+    font-size: 15px;
+  }
+  .set-head .c-check,
+  .set-check {
+    width: 44px;
+  }
+  .stepper.compact button {
+    width: 38px;
+  }
+  .card > .rir-strip {
+    padding-left: 0;
+  }
+  /* "+10:10" beside two buttons */
+  .rest-sheet.over {
+    gap: 8px;
+  }
+  .rest-sheet.over > svg {
+    display: none;
+  }
+  .rest-sheet.over .rest-time {
+    font-size: 22px;
+  }
+}
+
+/* the exercise's name opens its past sessions */
+.ex-name {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+}
+.ex-name .ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-left: 8px;
+  border-radius: 50%;
+  background: var(--surface-3);
+  color: var(--muted);
+  vertical-align: middle;
+}
+.past-list {
+  max-height: 62vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.past-row {
+  padding: 11px 0;
+  border-top: 1px solid var(--border);
+}
+.past-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.past-sets {
+  margin: 2px 0;
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---------- one-line coaching ---------- */
@@ -977,7 +1145,7 @@ a {
 
 .note-input {
   font-size: 16px; /* below 16px iOS zooms the page on focus */
-  padding: 10px 12px;
+  padding: 12px;
 }
 
 /* ---------- history: month calendar + recap ---------- */
@@ -1134,8 +1302,8 @@ a {
   display: flex;
   gap: 6px;
   overflow-x: auto;
-  margin: 10px -16px 0;
-  padding: 0 16px 10px;
+  margin: 3px -16px 0;
+  padding: 7px 16px 13px;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
 }
@@ -1195,7 +1363,7 @@ a {
   background: none;
   border: 0;
   border-radius: 999px;
-  padding: 5px 10px;
+  padding: 9px 12px;
   font-size: 12px;
   font-weight: 700;
   color: var(--muted);
