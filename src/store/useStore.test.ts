@@ -285,8 +285,8 @@ describe('store: personal records', () => {
     useStore.getState().startDay(2)
     logSet('bench-press', 0, 7)
     const second = useStore.getState().finishSession()
-    expect(second!.prs.some((p) => p.kind === 'reps' && p.value === 7)).toBe(true)
-    expect(second!.prs.some((p) => p.kind === 'onerm')).toBe(true)
+    // One record for the one better set: the estimate, from its 7 reps.
+    expect(second!.prs).toMatchObject([{ exerciseId: 'bench-press', kind: 'onerm', reps: 7 }])
 
     const stored = useStore.getState().sessions.find((x) => x.id === second!.sessionId)
     expect(stored?.prs?.length).toBe(second!.prs.length) // persisted on the session
@@ -705,7 +705,7 @@ describe('store: per-set loads, notes and editing history', () => {
     logAll('cable-row', 10, 9, 8)
     useStore.getState().finishSession()
     const [first, second] = useStore.getState().sessions
-    expect(second.prs?.map((p) => p.kind)).toEqual(['reps', 'onerm'])
+    expect(second.prs?.map((p) => p.kind)).toEqual(['onerm'])
     const before = useStore.getState().progress['cable-row'].currentWeightKg
 
     // The first session was really 11 reps, on another day, with a note.
@@ -737,7 +737,7 @@ describe('store: per-set loads, notes and editing history', () => {
     expect(second.prs).toBeDefined()
     expect(third.prs).toBeUndefined()
     useStore.getState().deleteSession(second.id)
-    expect(useStore.getState().sessions[1].prs?.map((p) => p.kind)).toEqual(['reps', 'onerm'])
+    expect(useStore.getState().sessions[1].prs?.map((p) => p.kind)).toEqual(['onerm'])
   })
 })
 
