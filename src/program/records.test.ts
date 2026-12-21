@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { collectBests, detectPRs, epley1RM, recordCount, restampPRs } from './records'
+import { collectBests, detectPRs, epley1RM, recordCount, restampPRs, sameLifts } from './records'
 import type { SessionLog, SetLog } from '../storage/types'
 
 const reps = (...rs: number[]): SetLog[] => rs.map((r) => ({ reps: r, done: true }))
@@ -142,6 +142,30 @@ describe('detectPRs', () => {
   })
 })
 
+describe('estimates only from sets of up to 12 reps', () => {
+  const at = (id: string, day: number, kg: number, ...rs: number[]) =>
+    sess(id, `2026-01-0${day}T10:00:00Z`, 'bench-press', kg, reps(...rs))
+
+  it('a long set is neither the best estimate nor a new one', () => {
+    const history = [at('a', 1, 60, 8), at('b', 2, 50, 20)]
+    expect(collectBests('bench-press', history)).toMatchObject({
+      best1RM: epley1RM(60, 8),
+      best1RMReps: 8,
+      topSet: { weightKg: 60, reps: 8 },
+    })
+    expect(detectPRs(at('c', 3, 55, 20), history)).toEqual([])
+    // 60 × 9 is the best estimate, though 50 × 20 would come out higher.
+    expect(detectPRs(at('c', 3, 60, 9), history)).toMatchObject([{ kind: 'onerm', reps: 9 }])
+    expect(detectPRs(at('c', 3, 50, 12), [at('a', 1, 50, 11)])).toMatchObject([{ kind: 'onerm' }])
+  })
+
+  it('but it can be the most reps at a load', () => {
+    expect(detectPRs(at('b', 2, 50, 20), [at('a', 1, 50, 15)])).toEqual([
+      { exerciseId: 'bench-press', kind: 'reps', weightKg: 50, value: 20 },
+    ])
+  })
+})
+
 describe('bodyweight-relative lifts', () => {
   const history = [
     sess('a', '2026-01-01T10:00:00Z', 'pull-up', -10, reps(8, 7, 6)),
@@ -235,5 +259,55 @@ describe('restampPRs', () => {
     const changed = restampPRs([b, fixed])
     expect(changed.map((s) => s.id)).toEqual(['b'])
     expect(changed[0].prs).toBeUndefined()
+  })
+
+  it('one walk gives what judging each session against all before it gives', () => {
+    let seed = 7
+    const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n
+    const lifts = ['bench-press', 'pull-up', 'plank', 'db-shrug', 'ab-wheel-rollout']
+    for (let run = 0; run < 40; run++) {
+      const log: SessionLog[] = Array.from({ length: 30 }, (_, i) => ({
+        id: `s${i}`,
+        startedAt: '2026-01-01T10:00:00Z',
+        // Out of order, with ties, and some never finished.
+        ...(rnd(12) ? { completedAt: `2026-01-${10 + rnd(20)}T10:00:00Z` } : {}),
+        exercises: Array.from({ length: 1 + rnd(4) }, () => ({
+          exerciseId: lifts[rnd(lifts.length)],
+          weightKg: (rnd(9) - 3) * 2.5,
+          sets: Array.from({ length: rnd(5) }, () => ({
+            done: rnd(6) > 0,
+            ...(rnd(9) ? { reps: rnd(18), seconds: rnd(60) } : {}),
+            ...(rnd(3) ? {} : { weightKg: (rnd(9) - 3) * 2.5 }),
+          })),
+        })),
+      }))
+      const inOrder = log
+        .filter((s) => s.completedAt)
+        .sort((a, b) => (a.completedAt! < b.completedAt! ? -1 : 1))
+      const expected = inOrder.flatMap((s, i) => {
+        const prs = detectPRs(s, inOrder.slice(0, i))
+        return prs.length ? [{ ...s, prs }] : []
+      })
+      expect(restampPRs(log)).toEqual(expected)
+    }
+  })
+
+  it('leaves the stamps of an exercise it doesn’t know alone', () => {
+    const prs = [{ exerciseId: 'from-the-future', kind: 'hold' as const, value: 90 }]
+    const s = { ...sess('a', '2026-01-01T10:00:00Z', 'from-the-future', 0, secs(90)), prs }
+    expect(restampPRs([s])).toEqual([])
+  })
+})
+
+describe('sameLifts', () => {
+  const s = sess('a', '2026-01-01T10:00:00Z', 'bench-press', 40, reps(8, 8))
+  const withSet = (set: SetLog) => ({ ...s, exercises: [{ ...s.exercises[0], sets: [set] }] })
+
+  it('sees past notes and effort, and nothing else', () => {
+    expect(sameLifts(s, { ...s, notes: 'Good', exercises: [{ ...s.exercises[0], note: 'x' }] })).toBe(true)
+    expect(sameLifts(withSet({ reps: 8, done: true }), withSet({ reps: 8, done: true, rir: 2 }))).toBe(true)
+    expect(sameLifts(s, { ...s, completedAt: '2026-01-02T10:00:00Z' })).toBe(false)
+    expect(sameLifts(withSet({ reps: 8, done: true }), withSet({ reps: 9, done: true }))).toBe(false)
+    expect(sameLifts(withSet({ reps: 8, done: true }), withSet({ reps: 8, done: true, weightKg: 45 }))).toBe(false)
   })
 })

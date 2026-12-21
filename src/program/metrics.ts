@@ -12,7 +12,7 @@ import {
 } from './ladder'
 import { muscleShares } from './muscle-map'
 import { dayEntries, getWeeklyPlan, trainingDayCount } from './plan'
-import { epley1RM, tracksOneRM } from './records'
+import { MAX_E1RM_REPS, epley1RM, tracksOneRM } from './records'
 import { setKg, workingSets } from './sets'
 import {
   addWeeks,
@@ -295,8 +295,6 @@ const TREND_BACK_DAYS = 12 * 7
 const TREND_STALE_DAYS = 8 * 7
 /** Changes smaller than this are normal day-to-day variation. */
 const STEADY_PCT = 5
-/** Beyond this many reps an estimated 1RM is mostly the formula talking. */
-const MAX_E1RM_REPS = 12
 
 /**
  * Median of the last 3 sessions against the median of the 3 consecutive ones
