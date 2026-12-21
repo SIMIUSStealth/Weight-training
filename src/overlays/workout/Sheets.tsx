@@ -1,5 +1,5 @@
 // The workout's bottom sheets: the overview of every exercise, adding one,
-// swapping the current one, and the finish prompt.
+// swapping the current one, and the finish and discard prompts.
 
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { exerciseUsage, relativeDay } from '../../program/analytics'
@@ -14,6 +14,7 @@ import {
   type Muscle,
   type Slot,
 } from '../../program/exercises'
+import { setsLogged, whatsLeft } from '../../program/session'
 import { useStore } from '../../store/useStore'
 import { Modal, muscleColor } from '../../ui/components'
 import { Plus, Search, X } from '../../ui/icons'
@@ -27,19 +28,19 @@ const rowButton = {
   textAlign: 'left',
 } as const
 
+/** "1 set", "6 logged sets". */
+const countSets = (n: number, what = 'set') => `${n} ${what}${n === 1 ? '' : 's'}`
+
 export function OverviewSheet({
   exercises,
   index,
   onJump,
-  onRemoved,
   onAdd,
   onClose,
 }: {
   exercises: ExerciseLog[]
   index: number
   onJump: (i: number) => void
-  /** After removing the exercise at `i` (the list is one shorter). */
-  onRemoved: (i: number) => void
   onAdd: () => void
   onClose: () => void
 }) {
@@ -68,7 +69,7 @@ export function OverviewSheet({
                   background: i === index ? 'var(--surface-2)' : undefined,
                 }}
               >
-                <button className="grow" style={{ ...rowButton, padding: 0 }} onClick={() => onJump(i)}>
+                <button className="grow hit" style={{ ...rowButton, padding: 0 }} onClick={() => onJump(i)}>
                   <div style={{ fontWeight: 700 }}>{d.name}</div>
                   <div className="row" style={{ gap: 4, marginTop: 5 }}>
                     {e.sets.map((s, j) => (
@@ -88,10 +89,7 @@ export function OverviewSheet({
                     className="icon-btn"
                     style={{ width: 36, height: 36, color: 'var(--danger)' }}
                     aria-label={`remove ${d.name}`}
-                    onClick={() => {
-                      removeFromSession(e.exerciseId)
-                      onRemoved(i)
-                    }}
+                    onClick={() => removeFromSession(e.exerciseId)}
                   >
                     <X size={16} />
                   </button>
@@ -313,10 +311,14 @@ export function SwapSheet({
   onClose: () => void
 }) {
   const swapInSession = useStore((s) => s.swapInSession)
+  const sets = exercises.find((e) => e.exerciseId === def.id)?.sets ?? []
+  const logged = sets.filter((s) => s.done).length
   return (
     <Modal title={`Swap ${def.name}`} onClose={onClose}>
       <p className="small muted" style={{ marginTop: 0 }}>
         For this workout only. Each variation keeps its own weight &amp; history.
+        {logged > 0 &&
+          ` Your ${countSets(logged, 'logged set')} of ${def.name} ${logged === 1 ? 'stays' : 'stay'}; the ${countSets(sets.length - logged)} left ${sets.length - logged === 1 ? 'moves' : 'move'} to your pick.`}
       </p>
       {slotOptions(slot.id).map((opt) => {
         const current = opt.id === def.id
@@ -355,39 +357,61 @@ export function SwapSheet({
   )
 }
 
+/** Asked before a workout with logged sets is thrown away. */
+export function DiscardSheet({ onClose }: { onClose: () => void }) {
+  const active = useStore((s) => s.activeSession)
+  const cancelSession = useStore((s) => s.cancelSession)
+  if (!active) return null
+  return (
+    <Modal title="Discard this workout?" onClose={onClose}>
+      <p className="small muted" style={{ marginTop: 0 }}>
+        {countSets(setsLogged(active), 'logged set')} will be deleted. This can&rsquo;t be undone.
+      </p>
+      <button className="btn btn-block" onClick={onClose}>
+        Keep the workout
+      </button>
+      <button
+        className="btn btn-danger btn-block"
+        style={{ marginTop: 8 }}
+        onClick={() => {
+          onClose()
+          cancelSession()
+        }}
+      >
+        Discard {countSets(setsLogged(active), 'logged set')}
+      </button>
+    </Modal>
+  )
+}
+
 /**
- * Finish prompt. With exercises still untouched it offers to split them into
- * a later part; with every set ticked it's the nudge to finish now — so the
- * workout doesn't sit open until the next one.
+ * Finish prompt: what is still unlogged, and what to do about it. Untouched
+ * exercises can be split into a later part — the main offer unless they are
+ * all optional, when finishing is. With every set ticked it's the nudge to
+ * finish now, so the workout doesn't sit open until the next one.
  */
-export function FinishSheet({
-  performed,
-  untouched,
-  total,
-  part,
-  onClose,
-}: {
-  performed: number
-  untouched: number
-  total: number
-  part: number
-  onClose: () => void
-}) {
+export function FinishSheet({ onClose }: { onClose: () => void }) {
+  const active = useStore((s) => s.activeSession)
   const finishSession = useStore((s) => s.finishSession)
   const splitSession = useStore((s) => s.splitSession)
-  if (untouched === 0) {
+  const cancelSession = useStore((s) => s.cancelSession)
+  if (!active) return null
+  const { performed, untouched, setsLeft, onlyOptional } = whatsLeft(active)
+  const total = active.exercises.length
+  const part = active.part ?? 1
+  const act = (action: () => unknown) => () => {
+    onClose()
+    action()
+  }
+  const left = <strong>{countSets(setsLeft)} not logged.</strong>
+
+  if (setsLeft === 0) {
     return (
       <Modal title="All sets done" onClose={onClose}>
         <p className="small muted" style={{ marginTop: 0 }}>
           That&rsquo;s every set of the workout. Finish to save it and see what leveled up.
         </p>
-        <button
-          className="btn btn-success btn-block btn-lg"
-          onClick={() => {
-            onClose()
-            finishSession()
-          }}
-        >
+        <button className="btn btn-success btn-block btn-lg" onClick={act(finishSession)}>
           Finish workout
         </button>
         <button className="btn btn-ghost btn-block" style={{ marginTop: 8 }} onClick={onClose}>
@@ -396,32 +420,67 @@ export function FinishSheet({
       </Modal>
     )
   }
+  if (performed === 0) {
+    return (
+      <Modal title="Nothing logged yet" onClose={onClose}>
+        <p className="small muted" style={{ marginTop: 0 }}>
+          {left} There is nothing to save, so finishing now discards the workout.
+        </p>
+        <button className="btn btn-primary btn-block" onClick={onClose}>
+          Keep going
+        </button>
+        <button
+          className="btn btn-danger btn-block"
+          style={{ marginTop: 8 }}
+          onClick={act(cancelSession)}
+        >
+          Discard workout
+        </button>
+      </Modal>
+    )
+  }
+  const canSplit = untouched > 0
+  const finishFirst = !canSplit || onlyOptional
+  const finish = (
+    <button
+      key="finish"
+      className={'btn btn-block' + (finishFirst ? ' btn-success btn-lg' : '')}
+      style={{ marginTop: 8 }}
+      onClick={act(finishSession)}
+    >
+      {finishFirst ? 'Finish workout' : 'Just finish for today'}
+    </button>
+  )
+  const split = canSplit && (
+    <button
+      key="split"
+      className={'btn btn-block' + (finishFirst ? '' : ' btn-primary')}
+      style={{ marginTop: 8 }}
+      onClick={act(splitSession)}
+    >
+      Split — save {untouched} for later
+    </button>
+  )
   return (
     <Modal title="Finish here?" onClose={onClose}>
       <p className="small muted" style={{ marginTop: 0 }}>
-        You&rsquo;ve done {performed} of {total} exercises. Save the remaining {untouched} as{' '}
-        <strong>Part {part + 1}</strong> to finish later — it still counts as one workout for
-        the week.
+        {left}{' '}
+        {!canSplit ? (
+          <>You&rsquo;ve started every exercise. The sets you did are saved.</>
+        ) : onlyOptional ? (
+          <>
+            Only the optional {untouched === 1 ? 'exercise is' : 'exercises are'} left — or save{' '}
+            {untouched === 1 ? 'it' : 'them'} as <strong>Part {part + 1}</strong> for later.
+          </>
+        ) : (
+          <>
+            You&rsquo;ve done {performed} of {total} exercises. Save the remaining {untouched} as{' '}
+            <strong>Part {part + 1}</strong> to finish later — it still counts as one workout for
+            the week.
+          </>
+        )}
       </p>
-      <button
-        className="btn btn-primary btn-block"
-        onClick={() => {
-          onClose()
-          splitSession()
-        }}
-      >
-        Split — save {untouched} for later
-      </button>
-      <button
-        className="btn btn-block"
-        style={{ marginTop: 8 }}
-        onClick={() => {
-          onClose()
-          finishSession()
-        }}
-      >
-        Just finish for today
-      </button>
+      {finishFirst ? [finish, split] : [split, finish]}
       <button className="btn btn-ghost btn-block" style={{ marginTop: 8 }} onClick={onClose}>
         Keep going
       </button>

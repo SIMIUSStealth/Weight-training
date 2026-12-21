@@ -5,69 +5,76 @@
 // displayed seconds; the intervals bail out of re-renders between changes.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { beep, vibrate } from './audio'
+import { beep, primeAudio, vibrate } from './audio'
 
-export interface RestTimer {
-  /** Seconds left (0 = "Go!"), or null when no rest is running. */
-  rest: number | null
-  start: (seconds: number) => void
-  bump: (seconds: number) => void
-  stop: () => void
+/** Seconds of rest left at `now`; zero and below = over, counting up. */
+export function restLeft(endsAt: number, now = Date.now()): number {
+  const left = (endsAt - now) / 1000
+  return left > 0 ? Math.ceil(left) : -Math.floor(-left)
 }
 
-export function useRestTimer(alert: boolean): RestTimer {
-  const [rest, setRest] = useState<number | null>(null)
-  const endRef = useRef<number | null>(null)
-  const alerted = useRef(false)
+/** Later than this after the end, the alert is stale news (the app was away). */
+const ALERT_LATE_MS = 5000
 
-  const active = rest !== null
+/** Whether the end of a rest is still worth a sound. */
+export function alertInTime(endsAt: number, now = Date.now()): boolean {
+  return now - endsAt <= ALERT_LATE_MS
+}
+
+let armed: { endsAt: number; timer: ReturnType<typeof setTimeout> | null } | null = null
+
+/**
+ * Sound the alert when a rest ends — once per rest, and also while the
+ * workout is minimised, so it lives outside the component. `wanted` is asked
+ * at that moment: the rest may have been skipped, or alerts switched off.
+ */
+export function armRestAlert(endsAt: number, wanted: () => boolean): void {
+  if (armed?.endsAt === endsAt) return
+  if (armed?.timer) clearTimeout(armed.timer)
+  const rest: typeof armed = { endsAt, timer: null }
+  armed = rest
+  if (!alertInTime(endsAt)) return
+  rest.timer = setTimeout(
+    () => {
+      rest.timer = null
+      if (!alertInTime(endsAt) || !wanted()) return
+      vibrate(220)
+      beep()
+    },
+    Math.max(0, endsAt - Date.now()),
+  )
+}
+
+/** Seconds of rest left (negative = over by), re-rendering once a second. */
+export function useRestLeft(endsAt: number): number {
+  const [left, setLeft] = useState(() => restLeft(endsAt))
   useEffect(() => {
-    if (!active) return
-    const iv = setInterval(() => {
-      const end = endRef.current
-      if (end == null) return
-      const left = Math.ceil((end - Date.now()) / 1000)
-      if (left > 0) {
-        setRest((r) => (r === left ? r : left))
-        return
-      }
-      if (!alerted.current) {
-        alerted.current = true
-        if (alert) {
-          vibrate(220)
-          beep()
-        }
-      }
-      // show "Go!" briefly, then hide
-      if (Date.now() - end > 900) {
-        endRef.current = null
-        setRest(null)
-      } else {
-        setRest((r) => (r === 0 ? r : 0))
-      }
-    }, 250)
-    return () => clearInterval(iv)
-  }, [active, alert])
+    const update = () => setLeft(restLeft(endsAt))
+    update()
+    const iv = setInterval(update, 250)
+    document.addEventListener('visibilitychange', update)
+    return () => {
+      clearInterval(iv)
+      document.removeEventListener('visibilitychange', update)
+    }
+  }, [endsAt])
+  return left
+}
 
-  const start = useCallback((seconds: number) => {
-    alerted.current = false
-    endRef.current = Date.now() + seconds * 1000
-    setRest(seconds)
+const REPEAT_TAP_MS = 400
+
+/**
+ * Guard against a double tap: true when the same control was tapped again
+ * within 400 ms, and the tap should be ignored.
+ */
+export function useRepeatTap(): (key: string) => boolean {
+  const last = useRef({ key: '', at: -Infinity })
+  return useCallback((key: string) => {
+    const at = performance.now()
+    const repeat = last.current.key === key && at - last.current.at < REPEAT_TAP_MS
+    last.current = { key, at }
+    return repeat
   }, [])
-
-  const bump = useCallback((seconds: number) => {
-    if (endRef.current == null) return
-    alerted.current = false
-    endRef.current = Math.max(endRef.current, Date.now()) + seconds * 1000
-    setRest(Math.max(0, Math.ceil((endRef.current - Date.now()) / 1000)))
-  }, [])
-
-  const stop = useCallback(() => {
-    endRef.current = null
-    setRest(null)
-  }, [])
-
-  return { rest, start, bump, stop }
 }
 
 const READY_SECONDS = 3
@@ -138,9 +145,10 @@ export function useHoldTimer(
   }, [phase, setIndex, target, alert])
 
   const start = useCallback((i: number) => {
+    if (alert) primeAudio()
     phaseStartRef.current = Date.now()
     setHold({ setIndex: i, phase: 'ready', display: READY_SECONDS })
-  }, [])
+  }, [alert])
 
   const stop = () => {
     if (!hold) return

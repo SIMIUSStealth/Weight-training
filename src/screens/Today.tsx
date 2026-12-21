@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import {
   dayLabel,
   dayMuscles,
@@ -16,7 +16,9 @@ import {
   weekStatuses,
   weekStreak,
 } from '../program/analytics'
+import { isUntouchedLeftover } from '../program/session'
 import { useStore } from '../store/useStore'
+import { FinishSheet } from '../overlays/workout/Sheets'
 import { performBackup, daysSince } from '../ui/backup'
 import { Coach, muscleColor } from '../ui/components'
 import { Check, Download, Flame, Play } from '../ui/icons'
@@ -33,9 +35,14 @@ export function Today() {
   const recordBackup = useStore((s) => s.recordBackup)
 
   const plan = useMemo(() => getWeeklyPlan(settings.weeklyPlan), [settings.weeklyPlan])
+  // The untouched rest of a split workout waits on the side: its first part is
+  // saved, so it doesn't hold up the week.
+  const leftover = isUntouchedLeftover(activeSession) ? activeSession : null
+  const current = leftover ? null : activeSession
+  const [finishing, setFinishing] = useState(false)
   const statuses = useMemo(
-    () => weekStatuses(plan, sessions, activeSession),
-    [plan, sessions, activeSession],
+    () => weekStatuses(plan, sessions, current),
+    [plan, sessions, current],
   )
   const stats = useMemo(() => overview(sessions), [sessions])
   const streak = useMemo(() => weekStreak(plan, sessions), [plan, sessions])
@@ -46,17 +53,17 @@ export function Today() {
   // The next planned day to train: today if it's still to-do, else the first
   // to-do day scanning forward. Null when the week is finished (or all rest).
   const upNext = useMemo(() => {
-    if (activeSession) return null
+    if (current) return null
     for (let i = 0; i < 7; i++) {
       const d = (today + i) % 7
       if (statuses[d].status === 'todo') return d
     }
     return null
-  }, [statuses, today, activeSession])
+  }, [statuses, today, current])
 
   // Every other training day, one tap away — the week doesn't have to run in
   // order; train whichever workout fits the day.
-  const otherDays = activeSession
+  const otherDays = current
     ? []
     : statuses.filter((d) => d.status !== 'rest' && d.weekday !== upNext)
 
@@ -84,6 +91,7 @@ export function Today() {
     activeSession && activeSession.weekday != null
       ? dayLabel(plan[activeSession.weekday])
       : 'Workout'
+  const leftoverLabel = leftover ? `${activeLabel} · Part ${leftover.part}` : ''
 
   return (
     <div className="screen fade-in">
@@ -133,7 +141,10 @@ export function Today() {
             save it{stale.lastSetAt ? ' on the day you trained' : ''}.
           </div>
           <div className="row" style={{ gap: 8 }}>
-            <button className="btn btn-success grow" onClick={() => finishSession()}>
+            <button
+              className="btn btn-success grow"
+              onClick={() => (stale.allDone ? finishSession() : setFinishing(true))}
+            >
               <Check size={18} /> Finish workout
             </button>
             <button className="btn" onClick={resumeSession}>
@@ -141,7 +152,7 @@ export function Today() {
             </button>
           </div>
         </div>
-      ) : activeSession ? (
+      ) : current ? (
         <button className="btn btn-primary btn-lg btn-block" onClick={resumeSession}>
           <Play size={20} />
           Resume · {activeLabel} · {activeLeft} left
@@ -162,12 +173,24 @@ export function Today() {
         </Coach>
       ) : null}
 
+      {leftover && (
+        <>
+          <button className="btn btn-block" style={{ marginTop: 10 }} onClick={resumeSession}>
+            <Play size={18} />
+            Resume {leftoverLabel} · {activeLeft} left
+          </button>
+          <div className="tiny faint" style={{ margin: '6px 2px 0', textAlign: 'center' }}>
+            Starting another workout drops it. What you did is saved.
+          </div>
+        </>
+      )}
+
       {otherDays.length > 0 && (
         <>
           <div className="tiny faint" style={{ margin: '14px 2px 8px', fontWeight: 700 }}>
             {upNext != null ? 'Or start a different workout' : 'Extra session'}
           </div>
-          <div className="row wrap" style={{ gap: 6 }}>
+          <div className="pill-wrap">
             {otherDays.map((d) => (
               <button
                 key={d.weekday}
@@ -270,6 +293,8 @@ export function Today() {
       <div className="tiny faint" style={{ textAlign: 'center', marginTop: 14 }}>
         Tap a day to train it or edit its exercises.
       </div>
+
+      {finishing && <FinishSheet onClose={() => setFinishing(false)} />}
     </div>
   )
 }

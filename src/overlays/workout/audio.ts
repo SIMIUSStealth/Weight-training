@@ -4,15 +4,34 @@
 // contexts (~4), so creating one per beep permanently kills audio mid-workout.
 let sharedAudioCtx: AudioContext | null = null
 
+function audioCtx(): AudioContext {
+  const Ctx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+  sharedAudioCtx ??= new Ctx()
+  void sharedAudioCtx.resume() // iOS auto-suspends idle contexts
+  return sharedAudioCtx
+}
+
+/**
+ * Call inside the tap that starts a rest or a hold: iOS only lets a page make
+ * a sound later if its audio was started by a tap.
+ */
+export function primeAudio() {
+  try {
+    const ctx = audioCtx()
+    const silent = ctx.createBufferSource()
+    silent.buffer = ctx.createBuffer(1, 1, 22050)
+    silent.connect(ctx.destination)
+    silent.start()
+  } catch {
+    /* ignore */
+  }
+}
+
 export function beep(freq = 880, dur = 0.45) {
   try {
-    const Ctx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext })
-        .webkitAudioContext
-    sharedAudioCtx ??= new Ctx()
-    const ctx = sharedAudioCtx
-    void ctx.resume() // iOS auto-suspends idle contexts
+    const ctx = audioCtx()
     const o = ctx.createOscillator()
     const g = ctx.createGain()
     o.connect(g)
