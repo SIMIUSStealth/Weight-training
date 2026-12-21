@@ -35,12 +35,13 @@ is used mid-set, so legibility and big tap targets beat decoration.
 | `--border-strong` | `#d3d9e0` | dividers needing weight |
 | `--text` | `#131720` | primary text (≈15:1 on bg) |
 | `--muted` | `#5a6573` | secondary text |
-| `--faint` | `#97a1af` | tertiary text, icons-at-rest |
+| `--faint` | `#616c7a` | tertiary text, icons-at-rest (≥4.7:1 on `--bg`, `--surface`, `--surface-2`) |
 | `--accent` | `#f5a623` | amber **fill** only (primary buttons, progress) |
 | `--accent-press` | `#e0930f` | pressed amber fill |
 | `--accent-ink` | `#b4530a` | amber **text/icons** on white (legible) |
+| `--accent-dim` | `#fef4e4` | amber surfaces (stall notes, "Rest over") |
 | `--on-accent` | `#2a1505` | text on amber fill |
-| `--success` | `#15924f` | level-ups, positive |
+| `--success` | `#0e7a40` | level-ups, positive (≥4.7:1 as text, and under white) |
 | `--success-dim` | `#e6f5ec` | success surfaces |
 | `--danger` | `#d92d20` | destructive |
 | `--info` | `#2563eb` | informational |
@@ -75,6 +76,13 @@ history only).
 - **Nav (bottom):** white, blurred, hairline top border. Active item = `--accent-ink`.
 - **Coach notes:** tinted surfaces — up=green, stall=amber, info=blue — never the
   hard dark boxes.
+- **Hit areas:** at least 44×44 px for every control, however small it is drawn —
+  the `.hit` layer in `src/index.css` adds what is missing. Space small controls
+  so two of these layers never overlap.
+- **Sheets:** always `Modal` (labelled dialog, focus kept inside, Escape closes).
+  Anything that deletes logged sets asks first and says what is lost.
+- **Rest bar:** white while counting down; at zero `--accent-dim` with
+  `--accent-ink` text, counting up until the next set or Dismiss.
 - **Inputs/steppers:** `--surface-2`, focus ring = `--accent`.
 
 ## Do / Don't
@@ -89,4 +97,5 @@ history only).
 
 When changing UI: read tokens from `:root` in `src/index.css`; reuse the classes
 in that file; keep the screenshot → compare → refine loop (Playwright at a
-390×844 viewport) before shipping. Verify text contrast ≥ 4.5:1 on `--bg`/`--surface`.
+390×844 viewport) before shipping. Verify text contrast ≥ 4.5:1 on
+`--bg`, `--surface` and `--surface-2`.

@@ -1,5 +1,8 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import {
+  completedWeekdaysInWeek,
+  overview,
+  startOfWeek,
   weeklyVolume,
   volumeBand,
   weekStatuses,
@@ -59,11 +62,12 @@ describe('weeklyVolume', () => {
     expect(weeklyVolume([old]).find((v) => v.muscle === 'Chest')!.sets).toBe(0)
   })
 
-  it('bands weekly sets into low / good / high', () => {
+  it('bands weekly sets at the same limits as the volume levels', () => {
     expect(volumeBand(0)).toBe('low')
-    expect(volumeBand(5)).toBe('low')
-    expect(volumeBand(12)).toBe('good')
-    expect(volumeBand(25)).toBe('high')
+    expect(volumeBand(3.5)).toBe('low')
+    expect(volumeBand(4)).toBe('good')
+    expect(volumeBand(20)).toBe('good')
+    expect(volumeBand(20.5)).toBe('high')
   })
 })
 
@@ -113,6 +117,56 @@ describe('weekStatuses', () => {
     plan[todayIdx] = { blocks: ['pair-1'] } // ensure today is a training day
     expect(doneDaysThisWeek([legacy])).toBe(1)
     expect(weekStatuses(plan, [legacy], null)[todayIdx].status).toBe('done')
+  })
+})
+
+describe('the week a workout belongs to', () => {
+  const at = (day: number, h: number, m = 0) => new Date(2026, 11, day, h, m) // Dec 2026: the 21st is a Monday
+  const mk = (id: string, start: Date, end: Date, extra: Partial<SessionLog> = {}): SessionLog => ({
+    id,
+    startedAt: start.toISOString(),
+    completedAt: end.toISOString(),
+    exercises: [{ exerciseId: 'bench-press', weightKg: 40, sets: doneSets(1) }],
+    ...extra,
+  })
+  const lastWeek = startOfWeek(at(18, 12))
+  const thisWeek = startOfWeek(at(21, 12))
+
+  it('a split finished the next week counts for the week it was started, only', () => {
+    const parts = [
+      mk('a', at(18, 18), at(18, 19), { weekday: 4, groupId: 'g', part: 1 }),
+      mk('b', at(21, 18), at(21, 19), { weekday: 4, groupId: 'g', part: 2 }),
+    ]
+    expect([...completedWeekdaysInWeek(parts, lastWeek)]).toEqual([4])
+    expect([...completedWeekdaysInWeek(parts, thisWeek)]).toEqual([]) // Friday is still to do
+  })
+
+  it('a Sunday workout that ends after midnight stays on that Sunday', () => {
+    const late = [mk('s', at(20, 23, 15), at(21, 0, 10), { weekday: 6 })]
+    expect([...completedWeekdaysInWeek(late, lastWeek)]).toEqual([6])
+    expect([...completedWeekdaysInWeek(late, thisWeek)]).toEqual([])
+    const untagged = [mk('s', at(20, 23, 15), at(21, 0, 10))]
+    expect([...completedWeekdaysInWeek(untagged, lastWeek)]).toEqual([6])
+  })
+
+  it('a day done ahead of or after its weekday still marks that day', () => {
+    const friOnSat = [mk('f', at(19, 10), at(19, 11), { weekday: 4 })]
+    expect([...completedWeekdaysInWeek(friOnSat, lastWeek)]).toEqual([4])
+  })
+
+  it('overview counts a split started last week for last week', () => {
+    vi.useFakeTimers({ now: at(21, 21) })
+    try {
+      const parts = [
+        mk('a', at(18, 18), at(18, 19), { weekday: 4, groupId: 'g', part: 1 }),
+        mk('b', at(21, 18), at(21, 19), { weekday: 4, groupId: 'g', part: 2 }),
+      ]
+      expect(overview(parts)).toMatchObject({ totalWorkouts: 1, thisWeek: 0, daysSinceLast: 0 })
+      expect(doneDaysThisWeek(parts)).toBe(0)
+      expect(weekStatuses(defaultWeeklyPlan(), parts, null)[4].status).toBe('todo')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

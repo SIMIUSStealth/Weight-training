@@ -5,6 +5,7 @@
 import { Fragment } from 'react'
 import type { ExerciseDef } from '../../program/exercises'
 import { formatLoadShort } from '../../program/ladder'
+import { prefillReps } from '../../program/prefill'
 import type { Recommendation } from '../../program/progression'
 import { formatSeconds } from '../../program/analytics'
 import { setKg } from '../../program/sets'
@@ -37,6 +38,7 @@ export function RepRows({
   exLog,
   rec,
   loaded,
+  bodyweightKg,
   onReps,
   onToggle,
   onEffort,
@@ -46,6 +48,8 @@ export function RepRows({
   exLog: ExerciseLog
   rec: Recommendation
   loaded: boolean
+  /** For the reps to expect at a heavier load on a bodyweight lift. */
+  bodyweightKg?: number
   onReps: (setIndex: number, reps: number) => void
   /** Tick / un-tick a set; `reps` is what the row shows. */
   onToggle: (setIndex: number, reps: number) => void
@@ -64,12 +68,20 @@ export function RepRows({
         <span className="c-check" />
       </div>
       {exLog.sets.map((s, i) => {
-        const value = s.reps ?? rec.lastSets[i] ?? def.repMin
         const kg = setKg(exLog, s)
+        const value =
+          s.reps ??
+          prefillReps({
+            def,
+            kg,
+            lastReps: rec.lastSets[i],
+            lastKg: rec.lastLoads[i],
+            bodyweightKg,
+          })
         const own = Math.abs(kg - exLog.weightKg) > 1e-9
         return (
           <Fragment key={i}>
-            <div className="set-row">
+            <div className={'set-row' + (s.done || i === current ? ' rated' : '')}>
               <div className="set-meta">
                 <div className="set-no">{i + 1}</div>
                 {rec.lastSets[i] != null && (
@@ -99,7 +111,8 @@ export function RepRows({
               <button
                 className={'set-check' + (s.done ? ' done' : '')}
                 onClick={() => onToggle(i, value)}
-                aria-label="toggle done"
+                aria-label={`Set ${i + 1} done`}
+                aria-pressed={s.done}
               >
                 <Check size={22} />
               </button>
@@ -170,7 +183,8 @@ export function TimeRows({
           <button
             className={'set-check' + (s.done ? ' done' : '')}
             onClick={() => onToggle(i)}
-            aria-label="toggle done"
+            aria-label={`Set ${i + 1} done`}
+            aria-pressed={s.done}
           >
             <Check size={22} />
           </button>

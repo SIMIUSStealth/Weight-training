@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { Muscle } from '../program/exercises'
 import { getGuide } from '../program/guides'
 import { padEntry, padPress, padValue, type PadKey } from '../program/keypad'
@@ -138,11 +138,34 @@ export function Modal({
   onClose: () => void
   children: ReactNode
 }) {
+  const titleId = useId()
+  const panel = useRef<HTMLDivElement>(null)
+  const close = useRef(onClose)
+  close.current = onClose
+
+  // Focus moves into the dialog, stays in it, and goes back where it was.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    const before = document.activeElement
+    panel.current?.focus({ preventScroll: true })
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close.current()
+      if (e.key !== 'Tab' || !panel.current) return
+      const stops = [
+        ...panel.current.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea'),
+      ].filter((el) => !el.matches(':disabled') && el.offsetParent !== null)
+      if (!stops.length) return e.preventDefault()
+      const at = stops.indexOf(document.activeElement as HTMLElement)
+      const leaving = at === -1 || at === (e.shiftKey ? 0 : stops.length - 1)
+      if (!leaving) return
+      e.preventDefault()
+      stops[e.shiftKey ? stops.length - 1 : 0].focus()
+    }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true })
+    }
+  }, [])
 
   return (
     <div
@@ -158,9 +181,15 @@ export function Modal({
       onClick={onClose}
     >
       <div
+        ref={panel}
         className="fade-in"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         style={{
+          outline: 'none',
           width: '100%',
           maxWidth: 520,
           background: 'var(--surface)',
@@ -171,7 +200,9 @@ export function Modal({
         }}
       >
         <div className="row between" style={{ marginBottom: 14 }}>
-          <div className="card-title">{title}</div>
+          <div className="card-title" id={titleId}>
+            {title}
+          </div>
           <button className="icon-btn" onClick={onClose} aria-label="close">
             <X size={18} />
           </button>

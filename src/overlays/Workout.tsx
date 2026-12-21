@@ -28,18 +28,33 @@ import {
 import { formatSeconds } from '../program/analytics'
 import { alternatingGroup, groupRound, nextExerciseIndex } from '../program/flow'
 import { getGuide } from '../program/guides'
+import { currentBodyweight } from '../program/prefill'
+import { setsLogged } from '../program/session'
 import { lastNote, setKg } from '../program/sets'
 import { useStore } from '../store/useStore'
 import { GuideLink, MuscleChip, WeightPad } from '../ui/components'
-import { Calculator, Check, ChevronDown, ChevronLeft, List, Minus, Plus, Timer } from '../ui/icons'
+import {
+  Calculator,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  History,
+  List,
+  Minus,
+  Plus,
+} from '../ui/icons'
+import { primeAudio } from './workout/audio'
 import { CoachStrip, type CoachNote } from './workout/CoachStrip'
 import { RepRows, TimeRows } from './workout/SetRows'
-import { AddSheet, FinishSheet, OverviewSheet, SwapSheet } from './workout/Sheets'
+import { HistorySheet } from './workout/HistorySheet'
+import { RestBar } from './workout/RestBar'
+import { AddSheet, DiscardSheet, FinishSheet, OverviewSheet, SwapSheet } from './workout/Sheets'
 import {
+  armRestAlert,
   formatClock,
   useElapsed,
   useHoldTimer,
-  useRestTimer,
+  useRepeatTap,
   useWakeLock,
 } from './workout/timers'
 
@@ -57,7 +72,7 @@ function Clock({ since }: { since: string | null }) {
 
 type Sheet =
   | null
-  | { name: 'overview' | 'add' | 'swap' | 'finish' }
+  | { name: 'overview' | 'add' | 'swap' | 'finish' | 'discard' | 'history' }
   | { name: 'weight'; setIndex: number | null }
 
 export function Workout() {
@@ -71,11 +86,14 @@ export function Workout() {
   const setExerciseNote = useStore((s) => s.setExerciseNote)
   const finishSession = useStore((s) => s.finishSession)
   const cancelSession = useStore((s) => s.cancelSession)
+  const place = useStore((s) => s.place)
+  const goToExercise = useStore((s) => s.goToExercise)
+  const setRestEnd = useStore((s) => s.setRestEnd)
+  const bodyStats = useStore((s) => s.bodyStats)
   const addSetToSession = useStore((s) => s.addSetToSession)
   const removeSetFromSession = useStore((s) => s.removeSetFromSession)
   const closeOverlay = useStore((s) => s.closeOverlay)
 
-  const [index, setIndex] = useState(0)
   const [showForm, setShowForm] = useState(false)
   const [showWarmup, setShowWarmup] = useState(false)
   // Warm-up sets ticked off — a checklist for now, never part of the log.
@@ -85,6 +103,12 @@ export function Workout() {
   const stripRef = useRef<HTMLDivElement>(null)
 
   const exercises = activeSession?.exercises ?? []
+  // Where you are lives in the store, by exercise, so it survives minimising,
+  // a reload, and exercises being added or removed around it.
+  const index = Math.max(
+    0,
+    exercises.findIndex((e) => e.exerciseId === place?.exerciseId),
+  )
   const exLog = exercises[index]
   // As its slot runs it — Session A's chest press is 3 × 8, rest 90 s.
   const def = exLog ? effectiveDef(getExercise(exLog.exerciseId), exLog.slot) : null
@@ -115,11 +139,23 @@ export function Workout() {
   const doneSets = exercises.reduce((n, e) => n + e.sets.filter((s) => s.done).length, 0)
 
   const restSeconds = def?.restSeconds ?? settings.restSeconds
-  const timer = useRestTimer(settings.restAlert)
-  const startRest = () => timer.start(restSeconds)
+  const restEndsAt = place?.restEndsAt ?? null
+  useEffect(() => {
+    if (restEndsAt == null) return
+    armRestAlert(restEndsAt, () => {
+      const now = useStore.getState()
+      return now.settings.restAlert && now.place?.restEndsAt === restEndsAt
+    })
+  }, [restEndsAt])
+  const startRest = () => {
+    if (settings.restAlert) primeAudio()
+    setRestEnd(Date.now() + restSeconds * 1000)
+  }
+  const isRepeatTap = useRepeatTap()
   const holdTimer = useHoldTimer(target, settings.restAlert, (setIndex, seconds) => {
     if (!def) return
-    updateSet(def.id, setIndex, { seconds, done: true })
+    // Stamped afresh, so a set done again counts as the latest one.
+    updateSet(def.id, setIndex, { seconds, done: true, at: new Date().toISOString() })
     startRest()
   })
   const hold = holdTimer.hold
@@ -141,8 +177,6 @@ export function Workout() {
 
   if (!activeSession || !exLog || !def || !rec) return null
 
-  const performed = exercises.filter((e) => e.sets.some((s) => s.done))
-  const untouched = exercises.filter((e) => !e.sets.some((s) => s.done))
   const part = activeSession.part ?? 1
   // The clock runs from the start — once training has begun, or while the
   // workout is freshly opened (the start moves to the first set otherwise).
@@ -152,6 +186,7 @@ export function Workout() {
       : null
 
   const toggleRepDone = (setIndex: number, reps: number) => {
+    if (isRepeatTap(`${def.id} tick ${setIndex}`)) return
     if (exLog.sets[setIndex].done) {
       updateSet(def.id, setIndex, { done: false })
     } else {
@@ -162,6 +197,7 @@ export function Workout() {
 
   // An effort chip on the set you're on logs it in the same tap.
   const logEffort = (setIndex: number, reps: number, rir: number | undefined) => {
+    if (isRepeatTap(`${def.id} effort ${setIndex}`)) return
     if (exLog.sets[setIndex].done) {
       updateSet(def.id, setIndex, { rir })
     } else {
@@ -171,6 +207,7 @@ export function Workout() {
   }
 
   const toggleTimeDone = (setIndex: number) => {
+    if (isRepeatTap(`${def.id} tick ${setIndex}`)) return
     const cur = exLog.sets[setIndex]
     if (cur.done) {
       updateSet(def.id, setIndex, { done: false })
@@ -183,16 +220,21 @@ export function Workout() {
   // The rest timer keeps running across exercises — in a pair you walk to the
   // partner exercise during the rest. A timed set in progress is abandoned.
   const go = (next: number) => {
-    setIndex(Math.min(exercises.length - 1, Math.max(0, next)))
+    goToExercise(exercises[Math.min(exercises.length - 1, Math.max(0, next))].exerciseId)
     setShowForm(false)
     setShowWarmup(false)
     holdTimer.abandon()
   }
 
   const attemptFinish = () => {
-    if (performed.length === 0) cancelSession()
-    else if (untouched.length === 0) finishSession()
+    if (allDone) finishSession()
     else setSheet({ name: 'finish' })
+  }
+
+  // Nothing logged: nothing to lose, so no question asked.
+  const attemptDiscard = () => {
+    if (setsLogged(activeSession) === 0) cancelSession()
+    else setSheet({ name: 'discard' })
   }
 
   const nextIndex = nextExerciseIndex(exercises, index)
@@ -247,6 +289,7 @@ export function Workout() {
           <button
             onClick={() => setSheet({ name: 'overview' })}
             aria-label="workout overview"
+            className="hit"
             style={{ textAlign: 'center', background: 'none', border: 0, color: 'inherit', padding: 0 }}
           >
             <div className="row" style={{ fontWeight: 800, gap: 6, justifyContent: 'center' }}>
@@ -305,8 +348,20 @@ export function Workout() {
           </span>
         </div>
         <div className="row between" style={{ gap: 10, marginBottom: 8 }}>
-          <h1 style={{ fontSize: 24, margin: '2px 0' }}>{def.name}</h1>
-          {slot && slot.optionIds.length > 1 && !exLog.sets.some((s) => s.done) && (
+          <h1 style={{ fontSize: 24, margin: '2px 0' }}>
+            <button
+              className="ex-name hit"
+              aria-haspopup="dialog"
+              onClick={() => setSheet({ name: 'history' })}
+            >
+              {def.name}
+              <span className="ico">
+                <History size={16} />
+              </span>
+              <span className="sr-only"> past sessions</span>
+            </button>
+          </h1>
+          {slot && slot.optionIds.length > 1 && exLog.sets.some((s) => !s.done) && (
             <button
               className="btn btn-sm"
               style={{ flexShrink: 0 }}
@@ -427,6 +482,7 @@ export function Workout() {
               exLog={exLog}
               rec={rec}
               loaded={loaded}
+              bodyweightKg={currentBodyweight(bodyStats, settings)}
               onReps={(i, v) => updateSet(def.id, i, { reps: v })}
               onToggle={toggleRepDone}
               onEffort={logEffort}
@@ -482,7 +538,7 @@ export function Workout() {
             </button>
             {showWarmup && (
               <div className="coach" style={{ marginTop: 8, display: 'block' }}>
-                <div className="row wrap" style={{ gap: 6 }}>
+                <div className="pill-wrap">
                   {warmups.map((w, i) => {
                     const key = `${def.id}:${w.weightKg}:${i}`
                     const on = warmDone.has(key)
@@ -535,26 +591,23 @@ export function Workout() {
 
         <button
           className="btn btn-danger btn-block btn-sm"
-          style={{ marginTop: 22, opacity: 0.8 }}
-          onClick={cancelSession}
+          style={{ marginTop: 22, background: 'var(--surface)' }}
+          onClick={attemptDiscard}
         >
           Discard workout
         </button>
       </div>
 
       <div className="overlay-foot">
-        {timer.rest !== null && (
-          <div className="rest-sheet" style={{ marginBottom: 10 }}>
-            <Timer size={22} />
-            <div className="rest-time">{timer.rest <= 0 ? 'Go!' : formatSeconds(timer.rest)}</div>
-            <div className="grow" />
-            <button className="btn btn-sm" onClick={() => timer.bump(15)}>
-              +15s
-            </button>
-            <button className="btn btn-sm btn-ghost" onClick={timer.stop}>
-              Skip
-            </button>
-          </div>
+        {restEndsAt != null && (
+          <RestBar
+            endsAt={restEndsAt}
+            onBump={() => {
+              if (settings.restAlert) primeAudio()
+              setRestEnd(Math.max(restEndsAt, Date.now()) + 15_000)
+            }}
+            onStop={() => setRestEnd(null)}
+          />
         )}
         <div className="row" style={{ gap: 10 }}>
           <button
@@ -585,9 +638,6 @@ export function Workout() {
           onJump={(i) => {
             go(i)
             setSheet(null)
-          }}
-          onRemoved={(i) => {
-            if (i < index || index === exercises.length - 1) setIndex(Math.max(0, index - 1))
           }}
           onAdd={() => setSheet({ name: 'add' })}
           onClose={() => setSheet(null)}
@@ -620,14 +670,10 @@ export function Workout() {
         />
       )}
       {sheet?.name === 'finish' && (
-        <FinishSheet
-          performed={performed.length}
-          untouched={untouched.length}
-          total={exercises.length}
-          part={part}
-          onClose={() => setSheet(null)}
-        />
+        <FinishSheet onClose={() => setSheet(null)} />
       )}
+      {sheet?.name === 'discard' && <DiscardSheet onClose={() => setSheet(null)} />}
+      {sheet?.name === 'history' && <HistorySheet def={def} onClose={() => setSheet(null)} />}
     </div>
   )
 }

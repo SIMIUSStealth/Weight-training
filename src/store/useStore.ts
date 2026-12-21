@@ -32,6 +32,7 @@ import {
   type StartAssessment,
 } from '../program/progression'
 import { detectPRs, restampPRs } from '../program/records'
+import { isUntouchedLeftover, placeFor, shouldReopen } from '../program/session'
 import { normalizeLoads } from '../program/sets'
 import { formatSeconds } from '../program/analytics'
 import {
@@ -41,6 +42,7 @@ import {
   loadAll,
   putActiveSession,
   putBodyStat,
+  putPlace,
   putProgress,
   putSession,
   putSettings,
@@ -59,6 +61,7 @@ import {
   type SessionLog,
   type Settings,
   type SetLog,
+  type WorkoutPlace,
 } from '../storage/types'
 
 /** What the banner says when a write to the device fails. */
@@ -120,6 +123,8 @@ interface StoreState {
   bodyStats: BodyStat[]
   settings: Settings
   activeSession: SessionLog | null
+  /** The exercise and rest you're on in it (null = the first, no rest). */
+  place: WorkoutPlace | null
   /** Set when a write to the device failed, until dismissed. */
   saveError: string | null
 
@@ -135,8 +140,16 @@ interface StoreState {
   closeOverlay: () => void
 
   // workout flow
+  /**
+   * Start a day's workout. Does nothing while another is open, unless that is
+   * the untouched later part of a split one — it is replaced.
+   */
   startDay: (weekday: number) => void
   resumeSession: () => void
+  /** Move to an exercise of the workout in progress. */
+  goToExercise: (exerciseId: string) => void
+  /** The rest runs until this moment (epoch ms); null dismisses it. */
+  setRestEnd: (endsAt: number | null) => void
   cancelSession: () => void
   updateSet: (
     exerciseId: string,
@@ -155,7 +168,11 @@ interface StoreState {
   setSetWeight: (exerciseId: string, setIndex: number, weightKg: number) => void
   /** A note on an exercise in the workout in progress. */
   setExerciseNote: (exerciseId: string, note: string) => void
-  /** Mid-workout edits (this session only — the weekly plan is untouched). */
+  /**
+   * Mid-workout edits (this session only — the weekly plan is untouched).
+   * Swapping after a set is logged keeps those sets where they are; the sets
+   * still to do move to the new exercise, right after it.
+   */
   swapInSession: (exerciseId: string, toId: string) => void
   /** Add an exercise, into `slotId` (one that offers it) or its home slot. */
   addToSession: (exerciseId: string, slotId?: string) => void
@@ -236,6 +253,18 @@ function sessionFromEntries(
   }
 }
 
+/** When the most recent set still ticked was ticked (0 = none, or unknown). */
+function lastTick(session: SessionLog): number {
+  let last = 0
+  for (const ex of session.exercises) {
+    for (const s of ex.sets) {
+      const t = s.done && s.at ? Date.parse(s.at) : NaN
+      if (t > last) last = t
+    }
+  }
+  return last
+}
+
 /**
  * A workout left open: opened this long before its first set, or finished this
  * long after its last one, it is timed by the sets themselves instead.
@@ -249,13 +278,7 @@ const IDLE_MS = 30 * 60_000
  * week, with a real duration.
  */
 function finishedAt(active: SessionLog, now = Date.now()): string {
-  let last = 0
-  for (const ex of active.exercises) {
-    for (const s of ex.sets) {
-      const t = s.done && s.at ? Date.parse(s.at) : NaN
-      if (t > last) last = t
-    }
-  }
+  const last = lastTick(active)
   // Never before the start, whatever the clock did in between.
   const from = Math.max(last, Date.parse(active.startedAt) || 0)
   return new Date(last && now - last > IDLE_MS ? Math.min(from, now) : now).toISOString()
@@ -453,6 +476,7 @@ export const useStore = create<StoreState>((set, get) => ({
   bodyStats: [],
   settings: { ...DEFAULT_SETTINGS },
   activeSession: null,
+  place: null,
   tab: 'today',
   overlay: null,
 
@@ -475,6 +499,8 @@ export const useStore = create<StoreState>((set, get) => ({
       loaded,
     )
     if (seeded.length) save(putProgress(seeded))
+    const place = placeFor(data.place, data.activeSession)
+    if (data.place && !place) save(putPlace(null))
     set({
       loaded: true,
       sessions: data.sessions,
@@ -482,6 +508,9 @@ export const useStore = create<StoreState>((set, get) => ({
       bodyStats: data.bodyStats,
       settings,
       activeSession: data.activeSession,
+      place,
+      // Mid-workout when the app was closed: straight back to it.
+      ...(shouldReopen(data.activeSession) ? { overlay: { name: 'workout' } as const } : {}),
     })
     void requestPersistentStorage()
   },
@@ -491,7 +520,8 @@ export const useStore = create<StoreState>((set, get) => ({
   closeOverlay: () => set({ overlay: null }),
 
   startDay: (weekday) => {
-    if (get().activeSession) return // finish or discard the current one first
+    const open = get().activeSession
+    if (open && !isUntouchedLeftover(open)) return // finish or discard it first
     const { settings, progress } = get()
     const plan = getWeeklyPlan(settings.weeklyPlan)
     const day = plan[weekday]
@@ -504,10 +534,17 @@ export const useStore = create<StoreState>((set, get) => ({
     )
     if (res.seeded.length) save(putProgress(res.seeded))
     const session = sessionFromEntries(entries, res.progress, weekday, get().sessions)
+    const place = {
+      sessionId: session.id,
+      exerciseId: session.exercises[0].exerciseId,
+      restEndsAt: null,
+    }
     save(putActiveSession(session))
+    save(putPlace(place))
     set({
       progress: res.progress,
       activeSession: session,
+      place,
       overlay: { name: 'workout' },
     })
   },
@@ -516,9 +553,28 @@ export const useStore = create<StoreState>((set, get) => ({
     if (get().activeSession) set({ overlay: { name: 'workout' } })
   },
 
+  goToExercise: (exerciseId) => {
+    const active = get().activeSession
+    if (!active) return
+    const restEndsAt = get().place?.restEndsAt ?? null
+    const place = { sessionId: active.id, exerciseId, restEndsAt }
+    save(putPlace(place))
+    set({ place })
+  },
+
+  setRestEnd: (restEndsAt) => {
+    const active = get().activeSession
+    if (!active) return
+    const exerciseId = get().place?.exerciseId ?? active.exercises[0].exerciseId
+    const place = { sessionId: active.id, exerciseId, restEndsAt }
+    save(putPlace(place))
+    set({ place })
+  },
+
   cancelSession: () => {
     save(putActiveSession(null))
-    set({ activeSession: null, overlay: null })
+    save(putPlace(null))
+    set({ activeSession: null, place: null, overlay: null })
   },
 
   updateSet: (exerciseId, setIndex, patch) => {
@@ -531,9 +587,13 @@ export const useStore = create<StoreState>((set, get) => ({
         if (i !== setIndex) return s
         const merged: SetLog = { ...s, ...patch }
         // Stamp the moment a set is ticked off (kept through later rep / effort
-        // edits, dropped if it's un-ticked) — see finishedAt.
+        // edits, dropped if it's un-ticked) — see finishedAt. Its effort goes
+        // with the tick: ticked again, it hasn't been rated.
         if (patch.done === true && !s.done) merged.at = now.toISOString()
-        else if (patch.done === false) delete merged.at
+        else if (patch.done === false) {
+          delete merged.at
+          delete merged.rir
+        }
         return merged
       })
       return { ...ex, sets }
@@ -549,6 +609,11 @@ export const useStore = create<StoreState>((set, get) => ({
       ((active.part ?? 1) > 1 || now.getTime() - Date.parse(active.startedAt) > IDLE_MS)
     ) {
       next.startedAt = now.toISOString()
+    }
+    // Un-ticking the latest set takes back the rest it started.
+    if (patch.done === false && get().place?.restEndsAt != null) {
+      const unticked = active.exercises.find((ex) => ex.exerciseId === exerciseId)?.sets[setIndex]
+      if (unticked?.at && Date.parse(unticked.at) >= lastTick(active)) get().setRestEnd(null)
     }
     save(putActiveSession(next))
     set({ activeSession: next })
@@ -606,24 +671,28 @@ export const useStore = create<StoreState>((set, get) => ({
     if (!to || to.retired) return
     if (active.exercises.some((e) => e.exerciseId === toId)) return
     const from = active.exercises.find((e) => e.exerciseId === exerciseId)
-    // Never throw away logged sets — swap only an exercise not yet started.
-    if (!from || from.sets.some((s) => s.done)) return
+    if (!from) return
+    // Never throw away logged sets: they stay, and only what's left is swapped.
+    const logged = from.sets.filter((s) => s.done)
+    const left = from.sets.length - logged.length
+    if (!left) return
     const res = withSeededProgress([to], get().progress)
     if (res.seeded.length) save(putProgress(res.seeded))
     // The swap takes over the slot, so it keeps the session's block and scheme.
-    const exercises = active.exercises.map((ex) =>
-      ex.exerciseId === exerciseId
-        ? {
-            exerciseId: toId,
-            slot: ex.slot,
-            weightKg: res.progress[toId]?.currentWeightKg ?? to.startWeightKg,
-            sets: Array.from({ length: Math.max(ex.sets.length, 1) }, () => ({ done: false }) as SetLog),
-          }
-        : ex,
-    )
+    const replacement: ExerciseLog = {
+      exerciseId: toId,
+      slot: from.slot,
+      weightKg: res.progress[toId]?.currentWeightKg ?? to.startWeightKg,
+      sets: Array.from({ length: left }, () => ({ done: false }) as SetLog),
+    }
+    const exercises = active.exercises.flatMap((ex) => {
+      if (ex.exerciseId !== exerciseId) return [ex]
+      return logged.length ? [{ ...ex, sets: logged }, replacement] : [replacement]
+    })
     const next = { ...active, exercises }
     save(putActiveSession(next))
     set({ activeSession: next, progress: res.progress })
+    get().goToExercise(toId)
   },
 
   addToSession: (exerciseId, slotId) => {
@@ -653,12 +722,17 @@ export const useStore = create<StoreState>((set, get) => ({
   removeFromSession: (exerciseId) => {
     const active = get().activeSession
     if (!active || active.exercises.length <= 1) return
+    const at = active.exercises.findIndex((e) => e.exerciseId === exerciseId)
     const next = {
       ...active,
       exercises: active.exercises.filter((e) => e.exerciseId !== exerciseId),
     }
     save(putActiveSession(next))
     set({ activeSession: next })
+    // Removed the one you were on: its neighbour takes over.
+    if (get().place?.exerciseId === exerciseId) {
+      get().goToExercise(next.exercises[Math.min(at, next.exercises.length - 1)].exerciseId)
+    }
   },
 
   addSetToSession: (exerciseId) => {
@@ -701,8 +775,7 @@ export const useStore = create<StoreState>((set, get) => ({
     )
     if (r.committedExercises.length === 0) {
       // nothing was actually performed — discard the empty session
-      save(putActiveSession(null))
-      set({ activeSession: null, overlay: null })
+      get().cancelSession()
       return null
     }
 
@@ -729,11 +802,13 @@ export const useStore = create<StoreState>((set, get) => ({
     save(putSession(finished))
     save(putProgress(Object.values(r.newProgress)))
     save(putActiveSession(null))
+    save(putPlace(null))
 
     set({
       sessions: [...sessions, finished],
       progress: r.newProgress,
       activeSession: null,
+      place: null,
       overlay: { name: 'summary', summary },
     })
     return summary
@@ -800,11 +875,13 @@ export const useStore = create<StoreState>((set, get) => ({
     save(putSession(finished))
     save(putProgress(Object.values(r.newProgress)))
     save(putActiveSession(partB))
+    save(putPlace(null))
 
     set({
       sessions: [...sessions, finished],
       progress: r.newProgress,
       activeSession: partB,
+      place: null,
       overlay: { name: 'summary', summary },
     })
     return summary

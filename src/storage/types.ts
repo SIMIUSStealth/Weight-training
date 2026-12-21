@@ -101,6 +101,19 @@ export interface SessionLog {
   prs?: PRRecord[]
 }
 
+/**
+ * Where you are in the workout in progress — kept on the device so leaving it
+ * (or iOS closing the app) comes back to the same exercise and rest. Never
+ * part of a backup.
+ */
+export interface WorkoutPlace {
+  /** The workout it belongs to; ignored for any other. */
+  sessionId: string
+  exerciseId: string
+  /** When the current rest ends (epoch ms); null = no rest running. */
+  restEndsAt: number | null
+}
+
 /** Per-exercise progression state — the current rung each exercise sits on. */
 export interface ExerciseProgress {
   exerciseId: string

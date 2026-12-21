@@ -18,6 +18,7 @@ import {
   WEEKDAYS_LONG,
 } from '../program/plan'
 import { weekStatuses } from '../program/analytics'
+import { isUntouchedLeftover } from '../program/session'
 import { useStore } from '../store/useStore'
 import { Coach, Modal, muscleColor } from '../ui/components'
 import { Check, ChevronLeft, Play, Plus, X } from '../ui/icons'
@@ -26,7 +27,10 @@ import type { DayPlan } from '../storage/types'
 export function DayPlanView({ weekday }: { weekday: number }) {
   const settings = useStore((s) => s.settings)
   const sessions = useStore((s) => s.sessions)
-  const activeSession = useStore((s) => s.activeSession)
+  // The untouched rest of a split workout doesn't stop another day (see startDay).
+  const leftover = useStore((s) => isUntouchedLeftover(s.activeSession))
+  const openSession = useStore((s) => s.activeSession)
+  const activeSession = leftover ? null : openSession
   const toggleDayBlock = useStore((s) => s.toggleDayBlock)
   const addExerciseToDay = useStore((s) => s.addExerciseToDay)
   const removeExerciseFromDay = useStore((s) => s.removeExerciseFromDay)

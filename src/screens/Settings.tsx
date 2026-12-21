@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react'
 import { useStore } from '../store/useStore'
 import { relativeDay } from '../program/analytics'
+import { setsLogged } from '../program/session'
+import { checkBackup } from '../storage/db'
 import {
   INCREMENT_OPTIONS,
   formatKg,
@@ -13,6 +15,8 @@ import { Modal, Segmented, Stepper } from '../ui/components'
 import { Download, Trash, Upload } from '../ui/icons'
 import type { BackupFile } from '../storage/types'
 
+const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
+
 export function Settings() {
   const settings = useStore((s) => s.settings)
   const updateSettings = useStore((s) => s.updateSettings)
@@ -21,10 +25,14 @@ export function Settings() {
   const importData = useStore((s) => s.importData)
   const resetEverything = useStore((s) => s.resetEverything)
   const sessions = useStore((s) => s.sessions)
+  const bodyStats = useStore((s) => s.bodyStats)
+  const activeSession = useStore((s) => s.activeSession)
 
   const fileRef = useRef<HTMLInputElement>(null)
   const [status, setStatus] = useState<string | null>(null)
   const [confirmReset, setConfirmReset] = useState(false)
+  // A backup read and checked, waiting for the go-ahead to replace what's here.
+  const [toRestore, setToRestore] = useState<BackupFile | null>(null)
   const [showAbout, setShowAbout] = useState(false)
 
   const backupNow = async () => {
@@ -52,10 +60,22 @@ export function Settings() {
     try {
       const text = await file.text()
       const json = JSON.parse(text) as BackupFile
-      await importData(json)
-      setStatus('Backup restored.')
+      checkBackup(json)
+      // A fresh install has nothing to lose: restore straight away.
+      if (sessions.length || bodyStats.length || activeSession) setToRestore(json)
+      else await restore(json)
     } catch (err) {
       setStatus(err instanceof Error ? err.message : 'Could not read that file.')
+    }
+  }
+
+  const restore = async (file: BackupFile) => {
+    setToRestore(null)
+    try {
+      await importData(file)
+      setStatus('Backup restored.')
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : 'Could not restore that file.')
     }
   }
 
@@ -261,6 +281,34 @@ export function Settings() {
       <div className="tiny faint" style={{ textAlign: 'center', margin: '18px 0' }}>
         Iron Ladder · {sessions.length} sessions · build {__BUILD__}
       </div>
+
+      {toRestore && (
+        <Modal title="Replace everything on this device?" onClose={() => setToRestore(null)}>
+          <p className="small muted" style={{ marginTop: 0 }}>
+            The backup{' '}
+            {toRestore.exportedAt ? `from ${relativeDay(toRestore.exportedAt)} ` : ''}has{' '}
+            <strong>{count(toRestore.sessions.length, 'session')}</strong>. It replaces your{' '}
+            <strong>{count(sessions.length, 'session')}</strong>, current loads, body stats and
+            settings. This can&rsquo;t be undone.
+          </p>
+          {activeSession && (
+            <p className="small" style={{ color: 'var(--danger)', fontWeight: 700 }}>
+              The workout you have open ({count(setsLogged(activeSession), 'set')} logged) will be
+              deleted too.
+            </p>
+          )}
+          <button className="btn btn-danger btn-block" onClick={() => void restore(toRestore)}>
+            Replace with the backup
+          </button>
+          <button
+            className="btn btn-block"
+            style={{ marginTop: 8 }}
+            onClick={() => setToRestore(null)}
+          >
+            Cancel
+          </button>
+        </Modal>
+      )}
 
       {confirmReset && (
         <Modal title="Reset everything?" onClose={() => setConfirmReset(false)}>

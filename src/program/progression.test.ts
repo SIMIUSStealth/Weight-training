@@ -398,16 +398,65 @@ describe('computeRecommendation', () => {
     expect(rec.coach).toMatch(/expected/i)
   })
 
-  it('detects a stall across three flat sessions and suggests bridging', () => {
-    const sessions = [
-      session('s3', '2026-01-05T10:00:00Z', [repLog('floor-press', 9, reps(10, 9, 9))]),
-      session('s2', '2026-01-03T10:00:00Z', [repLog('floor-press', 9, reps(10, 10, 9))]),
-      session('s1', '2026-01-01T10:00:00Z', [repLog('floor-press', 9, reps(10, 9, 9))]),
-    ]
-    const progress: ExerciseProgress = { exerciseId: 'floor-press', currentWeightKg: 9 }
-    const rec = computeRecommendation(floor, progress, sessions)
-    expect(rec.stalled).toBe(true)
-    expect(rec.coach).toMatch(/bridge/i)
+  describe('a stuck lift', () => {
+    const pulldown = effectiveDef(getExercise('lat-pulldown'), 'b-pull') // 3 × 8–10
+    const at50: ExerciseProgress = { exerciseId: 'lat-pulldown', currentWeightKg: 50 }
+    const NOW = new Date(2026, 10, 5, 12)
+    /** Weekly sessions at 50 kg, the last one yesterday. */
+    const weekly = (...rows: number[][]) =>
+      rows.map((r, i) =>
+        session(
+          `s${i}`,
+          new Date(2026, 10, 4 - 7 * (rows.length - 1 - i), 18).toISOString(),
+          [repLog('lat-pulldown', 50, reps(...r))],
+        ),
+      )
+    const rec = (sessions: SessionLog[], p = at50, now = NOW) =>
+      computeRecommendation(pulldown, p, sessions, undefined, now)
+
+    it('is one with no more total reps, even when the first set tops the range', () => {
+      const r = rec(weekly(...Array(8).fill([10, 8, 8])))
+      expect(r.stalled).toBe(true)
+      expect(r.coach).toMatch(/^No new best in 7 sessions at 50 kg\./)
+      expect(r.headline).toBe('Beat 10 · 8 · 8')
+    })
+
+    it('is not one adding reps on the later sets', () => {
+      const r = rec(weekly([9, 7, 7], [9, 7, 7], [9, 8, 7], [10, 8, 7], [10, 8, 8]))
+      expect(r.stalled).toBe(false)
+      expect(r.coach).toBe('26 of 30 reps to the next step.')
+    })
+
+    it('is not one after three flat sessions', () => {
+      expect(rec(weekly([10, 8, 8], [10, 8, 8], [10, 8, 8])).stalled).toBe(false)
+    })
+
+    it('starts afresh when the load was changed since', () => {
+      const flat = weekly(...Array(8).fill([10, 8, 8]))
+      const eased = rec(flat, { ...at50, currentWeightKg: 45 })
+      expect(eased.stalled).toBe(false)
+      expect(eased.coach).toBeUndefined()
+      const raised = rec(flat, { ...at50, currentWeightKg: 55 })
+      expect(raised.stalled).toBe(false)
+      expect(raised.justLeveledUp).toBe(true)
+    })
+
+    it('is told how to come back after a break, not that it is stuck', () => {
+      const flat = weekly(...Array(8).fill([10, 8, 8]))
+      const r = rec(flat, at50, new Date(2026, 10, 20, 12))
+      expect(r.stalled).toBe(false)
+      expect(r.coach).toMatch(/break/)
+    })
+  })
+
+  it('counts reps to the next step only up to the top of the range', () => {
+    // 12 on two sets doesn't make up for the third: 10 + 10 + 6.
+    const def = effectiveDef(getExercise('lat-pulldown'), 'b-pull')
+    const s = [session('s1', '2026-01-01T10:00:00Z', [repLog('lat-pulldown', 40, reps(12, 12, 6))])]
+    const now = new Date('2026-01-02T10:00:00Z')
+    expect(
+      computeRecommendation(def, progressFor('lat-pulldown'), s, undefined, now).coach,
+    ).toBe('26 of 30 reps to the next step.')
   })
 
   it('tells you to make an unloaded lift harder once you own the top of the range', () => {
@@ -464,6 +513,19 @@ describe('computeRecommendation', () => {
     ]
     const rec = computeRecommendation(floor, progressFor('floor-press'), sessions)
     expect(rec.effortNote).toMatch(/too easy|reserve/i)
+  })
+
+  it('needs every set rated before it says every set was easy', () => {
+    const rated = (...rirs: (number | undefined)[]): SessionLog[] => [
+      session('s1', '2026-01-01T10:00:00Z', [
+        { exerciseId: 'floor-press', weightKg: 8, sets: rirs.map((rir) => ({ reps: 9, rir, done: true })) },
+      ]),
+    ]
+    const note = (s: SessionLog[]) =>
+      computeRecommendation(floor, progressFor('floor-press'), s).effortNote
+    expect(note(rated(3, undefined, undefined))).toBeUndefined()
+    expect(note(rated(3, 3, undefined))).toBeUndefined()
+    expect(note(rated(3, 3, 3))).toMatch(/every set/)
   })
 
   it('nudges to leave reps in reserve when every set went to failure', () => {

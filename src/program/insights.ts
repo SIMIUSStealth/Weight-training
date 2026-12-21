@@ -2,19 +2,28 @@
 // Pure functions; date-dependent ones accept `now` so tests are deterministic.
 
 import { effectiveDef, getExercise, MUSCLE_ORDER, type Muscle } from './exercises'
-import {
-  completedWeekdaysInWeek,
-  groupKey,
-  startOfWeek,
-} from './analytics'
+import { consistency, MUSCLE_GROUPS, type MuscleGroup } from './metrics'
+import { muscleShares } from './muscle-map'
 import { mondayIndex, planSlotFor, trainingDayCount, WEEKDAYS_LONG } from './plan'
 import { computeRecommendation } from './progression'
-import { epley1RM, tracksOneRM } from './records'
-import { setKg, setVolumeKg } from './sets'
-import type {
-  DayPlan,
-  ExerciseProgress,
-  SessionLog,
+import { epley1RM, recordCount, tracksOneRM } from './records'
+import { sessionVolumeKg, setKg, setVolumeKg } from './sets'
+import {
+  addWeeks,
+  calendarDays,
+  groupKey,
+  localDateKey,
+  startOfWeek,
+  trainedAt,
+  workoutDates,
+  workoutsByWeek,
+} from './weeks'
+import {
+  DEFAULT_SETTINGS,
+  type DayPlan,
+  type ExerciseProgress,
+  type SessionLog,
+  type Settings,
 } from '../storage/types'
 
 // ---------- all-time totals ----------
@@ -26,7 +35,7 @@ export interface LifetimeStats {
   sets: number
   /** Total weight moved: Σ weight × reps over weighted sets, rounded kg. */
   volumeKg: number
-  /** Personal records earned. */
+  /** Personal records earned, at most one per lift per session. */
   prs: number
 }
 
@@ -38,7 +47,7 @@ export function lifetimeStats(sessions: SessionLog[]): LifetimeStats {
   for (const s of sessions) {
     if (!s.completedAt) continue
     groups.add(groupKey(s))
-    prs += s.prs?.length ?? 0
+    prs += recordCount(s)
     for (const ex of s.exercises) {
       for (const set of ex.sets) {
         if (!set.done) continue
@@ -50,35 +59,18 @@ export function lifetimeStats(sessions: SessionLog[]): LifetimeStats {
   return { workouts: groups.size, sets, volumeKg: Math.round(volume), prs }
 }
 
-/** Longest run of consecutive weeks that hit the plan's training-day target. */
+/**
+ * Longest run of weeks at the plan's default workouts-per-week goal.
+ * @deprecated Use consistency() from metrics.ts, which also knows the goal the
+ * lifter chose.
+ */
 export function longestWeekStreak(
   plan: DayPlan[],
   sessions: SessionLog[],
   now = new Date(),
 ): number {
-  const target = trainingDayCount(plan)
-  const completed = sessions.filter((s) => s.completedAt)
-  if (!target || !completed.length) return 0
-  const first = completed.reduce((a, b) =>
-    a.completedAt! < b.completedAt! ? a : b,
-  )
-  const start = startOfWeek(new Date(first.completedAt!))
-  const thisStart = startOfWeek(now)
-  let best = 0
-  let run = 0
-  for (
-    let ws = new Date(start);
-    ws <= thisStart;
-    ws.setDate(ws.getDate() + 7)
-  ) {
-    if (completedWeekdaysInWeek(completed, ws).size >= target) {
-      run += 1
-      best = Math.max(best, run)
-    } else if (ws.getTime() !== thisStart.getTime()) {
-      run = 0 // an unfinished CURRENT week doesn't break the run
-    }
-  }
-  return best
+  if (!trainingDayCount(plan)) return 0
+  return consistency({ ...DEFAULT_SETTINGS, weeklyPlan: plan }, sessions, now).best
 }
 
 // ---------- momentum: last 4 weeks vs the 4 before ----------
@@ -90,44 +82,37 @@ export interface PeriodCompare {
   prevWorkouts: number
 }
 
+/**
+ * The last 4 complete weeks (Monday to Sunday) against the 4 before them —
+ * whole weeks, so the answer doesn't change with the hour you look.
+ */
 export function fourWeekCompare(
   sessions: SessionLog[],
   now = new Date(),
 ): PeriodCompare {
-  const DAY = 86_400_000
-  const cutRecent = now.getTime() - 28 * DAY
-  const cutPrev = now.getTime() - 56 * DAY
+  const end = startOfWeek(now)
+  const mid = addWeeks(end, -4)
+  const start = addWeeks(end, -8)
   const out: PeriodCompare = {
     volumeKg: 0,
     prevVolumeKg: 0,
     workouts: 0,
     prevWorkouts: 0,
   }
-  const recentGroups = new Set<string>()
-  const prevGroups = new Set<string>()
   for (const s of sessions) {
     if (!s.completedAt) continue
-    const t = new Date(s.completedAt).getTime()
-    if (t > now.getTime() || t <= cutPrev) continue
-    const recent = t > cutRecent
-    let vol = 0
-    for (const ex of s.exercises) {
-      for (const set of ex.sets) {
-        vol += setVolumeKg(ex, set)
-      }
-    }
-    if (recent) {
-      out.volumeKg += vol
-      recentGroups.add(groupKey(s))
-    } else {
-      out.prevVolumeKg += vol
-      prevGroups.add(groupKey(s))
-    }
+    const at = trainedAt(s)
+    if (at < start || at >= end) continue
+    if (at >= mid) out.volumeKg += sessionVolumeKg(s)
+    else out.prevVolumeKg += sessionVolumeKg(s)
+  }
+  for (const at of workoutDates(sessions).values()) {
+    if (at < start || at >= end) continue
+    if (at >= mid) out.workouts += 1
+    else out.prevWorkouts += 1
   }
   out.volumeKg = Math.round(out.volumeKg)
   out.prevVolumeKg = Math.round(out.prevVolumeKg)
-  out.workouts = recentGroups.size
-  out.prevWorkouts = prevGroups.size
   return out
 }
 
@@ -150,36 +135,24 @@ export function weeklyVolumeSeries(
   now = new Date(),
 ): WeekVolume[] {
   const thisMon = startOfWeek(now)
-  const buckets: WeekVolume[] = []
-  const index = new Map<number, WeekVolume>()
-  for (let i = weeks - 1; i >= 0; i--) {
-    const ws = new Date(thisMon)
-    ws.setDate(ws.getDate() - 7 * i)
-    const b: WeekVolume = { weekStart: ws.toISOString(), volumeKg: 0, workouts: 0 }
-    buckets.push(b)
-    index.set(ws.getTime(), b)
-  }
-  const groupsByWeek = new Map<number, Set<string>>()
+  const counts = workoutsByWeek(sessions)
+  const volumes = new Map<string, number>()
   for (const s of sessions) {
     if (!s.completedAt) continue
-    const key = startOfWeek(new Date(s.completedAt)).getTime()
-    const b = index.get(key)
-    if (!b) continue
-    let vol = 0
-    for (const ex of s.exercises) {
-      for (const set of ex.sets) {
-        vol += setVolumeKg(ex, set)
-      }
-    }
-    b.volumeKg += vol
-    if (!groupsByWeek.has(key)) groupsByWeek.set(key, new Set())
-    groupsByWeek.get(key)!.add(groupKey(s))
+    const key = localDateKey(startOfWeek(trainedAt(s)))
+    volumes.set(key, (volumes.get(key) ?? 0) + sessionVolumeKg(s))
   }
-  for (const b of buckets) {
-    b.volumeKg = Math.round(b.volumeKg)
-    b.workouts = groupsByWeek.get(new Date(b.weekStart).getTime())?.size ?? 0
+  const out: WeekVolume[] = []
+  for (let i = weeks - 1; i >= 0; i--) {
+    const ws = addWeeks(thisMon, -i)
+    const key = localDateKey(ws)
+    out.push({
+      weekStart: ws.toISOString(),
+      volumeKg: Math.round(volumes.get(key) ?? 0),
+      workouts: counts.get(key) ?? 0,
+    })
   }
-  return buckets
+  return out
 }
 
 // ---------- all-time set distribution across muscles ----------
@@ -215,6 +188,10 @@ export interface StrengthGain {
   pct: number
 }
 
+/**
+ * @deprecated One first session against the best of the last three reads high:
+ * use strengthTrend() from metrics.ts.
+ */
 export function strengthGains(
   sessions: SessionLog[],
   exerciseIds: string[],
@@ -257,6 +234,25 @@ export interface Urgency {
   exerciseId?: string
 }
 
+const GAP_ALERT_DAYS = 7
+const NEGLECT_DAYS = 14
+const LONG_GAP_DAYS = 21
+
+/** What a break means for the lifter — and what to do on the way back. */
+function gapAdvice(days: number): string {
+  if (days >= LONG_GAP_DAYS) {
+    return `${days} days off. You may have lost a little strength, and it usually comes back faster than it was built. Start about 10% lighter and build up.`
+  }
+  if (days >= NEGLECT_DAYS) {
+    return `${days} days off. Any strength loss is likely small. Start with your last weights and leave 2–3 reps in reserve.`
+  }
+  return `${days} days since your last workout. A break this short is unlikely to cost you strength or muscle.`
+}
+
+/**
+ * What needs attention. `weeklyGoals` is Settings.weeklyGoals: without it the
+ * week is judged against the plan's default goal.
+ */
 export function urgencies(
   plan: DayPlan[],
   sessions: SessionLog[],
@@ -264,104 +260,108 @@ export function urgencies(
   planExerciseIds: string[],
   now = new Date(),
   program?: Record<string, string>,
+  weeklyGoals?: Settings['weeklyGoals'],
 ): Urgency[] {
   const out: Urgency[] = []
   const completed = sessions.filter((s) => s.completedAt)
-  const target = trainingDayCount(plan)
   const todayIdx = mondayIndex(now)
+  const trained = completed.map(trainedAt)
+  const last = trained.length
+    ? new Date(Math.max(...trained.map((d) => d.getTime())))
+    : undefined
+  const gapDays = last ? calendarDays(last, now) : 0
 
-  // Week math: can the remaining planned days still fit into the week?
-  if (target > 0) {
-    const done = completedWeekdaysInWeek(completed, startOfWeek(now)).size
-    const remaining = Math.max(0, target - done)
-    const daysLeft = 7 - todayIdx // including today
+  // Can the week's goal still be met, one workout a day? Nothing to say to
+  // someone who hasn't started.
+  if (last && (trainingDayCount(plan) > 0 || weeklyGoals?.length)) {
+    const { goal, thisWeek } = consistency(
+      { ...DEFAULT_SETTINGS, weeklyPlan: plan, weeklyGoals },
+      sessions,
+      now,
+    )
+    const remaining = Math.max(0, goal - thisWeek)
+    // Including today, unless it has had its workout.
+    const daysLeft = 7 - todayIdx - (gapDays <= 0 ? 1 : 0)
     if (remaining > daysLeft) {
       out.push({
         kind: 'cant-hit-week',
-        message: `${remaining} training days still planned but only ${daysLeft} day${
-          daysLeft === 1 ? '' : 's'
-        } left this week — the target is slipping. Get one in today.`,
+        message: `This week will end short of your goal of ${goal}. ${
+          daysLeft > 0 ? 'Any workout you fit in still counts, and a' : 'A'
+        } fresh week starts Monday.`,
       })
     } else if (remaining > 0 && remaining === daysLeft) {
       out.push({
         kind: 'tight-week',
-        message: `No slack left: ${remaining} training day${
+        message: `${remaining} more workout${
           remaining === 1 ? '' : 's'
-        } in the last ${daysLeft} day${daysLeft === 1 ? '' : 's'} of the week. Every day counts now.`,
+        } to reach this week’s goal of ${goal}, with ${daysLeft} day${
+          daysLeft === 1 ? '' : 's'
+        } left.`,
       })
     }
   }
 
   // Gap since the last workout.
-  if (completed.length) {
-    const last = completed.reduce((a, b) =>
-      a.completedAt! > b.completedAt! ? a : b,
-    )
-    const lastDay = new Date(last.completedAt!)
-    lastDay.setHours(0, 0, 0, 0)
-    const today0 = new Date(now)
-    today0.setHours(0, 0, 0, 0)
-    const gapDays = Math.round((today0.getTime() - lastDay.getTime()) / 86_400_000)
-    if (gapDays >= 4) {
-      let nextName = ''
-      for (let i = 0; i < 7; i++) {
-        const d = (todayIdx + i) % 7
-        if (plan[d]?.blocks.length) {
-          nextName = i === 0 ? 'today' : WEEKDAYS_LONG[d]
-          break
-        }
+  const longGap = gapDays >= GAP_ALERT_DAYS
+  if (longGap) {
+    let nextName = ''
+    for (let i = 0; i < 7; i++) {
+      const d = (todayIdx + i) % 7
+      if (plan[d]?.blocks.length) {
+        nextName = i === 0 ? 'today' : WEEKDAYS_LONG[d]
+        break
       }
-      out.push({
-        kind: 'gap',
-        message: `${gapDays} days since your last workout — momentum fades fast. ${
-          nextName ? `Next planned: ${nextName}.` : ''
-        }`,
-      })
     }
+    out.push({
+      kind: 'gap',
+      message: `${gapAdvice(gapDays)}${nextName ? ` Next planned: ${nextName}.` : ''}`,
+    })
   }
 
-  // Stalled lifts (the engine already knows).
+  // Stuck lifts — the same answer the coach gives in the workout.
   for (const id of planExerciseIds) {
     const p = progress[id]
     if (!p) continue
     // Judged against the rep target the week runs it at.
     const def = effectiveDef(getExercise(id), planSlotFor(id, plan, program)?.id)
     if (def.kind !== 'reps') continue
-    if (computeRecommendation(def, p, sessions).stalled) {
-      out.push({
-        kind: 'stalled',
-        exerciseId: id,
-        message: `${def.name} has stalled for 3 sessions — bridge past the top of the range or swap a variation.`,
-      })
+    const rec = computeRecommendation(def, p, sessions, undefined, now)
+    if (rec.stalled) {
+      out.push({ kind: 'stalled', exerciseId: id, message: `${def.name}: ${rec.coach}` })
     }
   }
 
-  // Neglected muscles: trained before, but not in the last 10+ days.
-  const planMuscles = new Set<Muscle>(
-    planExerciseIds.map((id) => getExercise(id).muscle),
-  )
-  for (const muscle of MUSCLE_ORDER) {
-    if (!planMuscles.has(muscle)) continue
-    let lastTrained: number | null = null
+  // Muscles the plan trains that have had no set, not even as a helper, for a
+  // while. After a general break the gap above already says it, once.
+  if (!longGap) {
+    const planned = new Set<MuscleGroup>()
+    for (const id of planExerciseIds) {
+      for (const [muscle, share] of muscleShares(id)) if (share === 1) planned.add(muscle)
+    }
+    const lastTrained = new Map<MuscleGroup, Date>()
     for (const s of completed) {
+      const at = trainedAt(s)
       for (const ex of s.exercises) {
-        if (
-          getExercise(ex.exerciseId).muscle === muscle &&
-          ex.sets.some((x) => x.done)
-        ) {
-          const t = new Date(s.completedAt!).getTime()
-          if (lastTrained === null || t > lastTrained) lastTrained = t
+        if (!ex.sets.some((x) => x.done)) continue
+        for (const [muscle] of muscleShares(ex.exerciseId)) {
+          const seen = lastTrained.get(muscle)
+          if (!seen || at > seen) lastTrained.set(muscle, at)
         }
       }
     }
-    if (lastTrained !== null) {
-      const days = Math.floor((now.getTime() - lastTrained) / 86_400_000)
-      if (days >= 10) {
-        out.push({
-          kind: 'neglected',
-          message: `${muscle}: ${days} days untrained — gains there are slipping away.`,
-        })
-      }
+    for (const muscle of MUSCLE_GROUPS) {
+      const at = lastTrained.get(muscle)
+      if (!planned.has(muscle) || !at) continue
+      const days = calendarDays(at, now)
+      if (days < NEGLECT_DAYS) continue
+      out.push({
+        kind: 'neglected',
+        message: `${muscle}: no sets logged for ${days} days. ${
+          days >= LONG_GAP_DAYS
+            ? 'Small losses become more likely from here. One or two sessions a week is enough to hold it.'
+            : 'No real loss is expected yet. Add 2–3 sets this week to keep it on track.'
+        }`,
+      })
     }
   }
 
