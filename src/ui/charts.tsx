@@ -1,58 +1,84 @@
 // Hand-rolled SVG charts — no charting dependency, tiny and crisp on mobile.
+// Drawn at the width they're given (not scaled), so text stays its real size.
 
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { shortDate } from './format'
+
+/** One value at a moment in time (ms). */
+export interface TimePoint {
+  t: number
+  y: number
+}
+
+/** The rendered width of an element, kept up to date. */
+function useWidth(initial: number): [RefObject<HTMLDivElement>, number] {
+  const ref = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(initial)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const read = () => el.clientWidth > 0 && setWidth(el.clientWidth)
+    read()
+    const ro = new ResizeObserver(read)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return [ref, width]
+}
+
+/**
+ * A word-sized trend: the line and where it is now, nothing else. Spaced by
+ * date, so a holiday shows as one. Decorative — the number beside it speaks.
+ */
 export function Sparkline({
-  values,
+  points,
   color = 'var(--accent-ink)',
-  height = 40,
+  width = 110,
+  height = 36,
 }: {
-  values: number[]
+  points: TimePoint[]
   color?: string
+  width?: number
   height?: number
 }) {
-  const W = 120
-  const H = height
-  if (values.length === 0) {
-    return <div style={{ height, opacity: 0.4, fontSize: 12 }} className="faint" />
-  }
-  if (values.length === 1) {
-    return (
-      <svg width="100%" height={H} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
-        <circle cx={W - 4} cy={H / 2} r={3} fill={color} />
-      </svg>
-    )
-  }
-  const min = Math.min(...values)
-  const max = Math.max(...values)
-  const span = max - min || 1
-  const pad = 4
-  const pts = values.map((v, i) => {
-    const x = pad + (i / (values.length - 1)) * (W - pad * 2)
-    const y = H - pad - ((v - min) / span) * (H - pad * 2)
-    return [x, y] as const
-  })
-  const line = pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')
-  const area = `${pad},${H} ${line} ${W - pad},${H}`
-  const id = `sg-${color.replace(/[^a-z]/gi, '')}`
+  if (points.length === 0) return null
+  const pad = 5
+  const ys = points.map((p) => p.y)
+  const min = Math.min(...ys)
+  const max = Math.max(...ys)
+  const t0 = points[0].t
+  const t1 = points[points.length - 1].t
+  const at = points.map((p) => ({
+    x: t1 > t0 ? pad + ((p.t - t0) / (t1 - t0)) * (width - pad * 2) : width - pad,
+    y: max > min ? height - pad - ((p.y - min) / (max - min)) * (height - pad * 2) : height / 2,
+  }))
+  const end = at[at.length - 1]
   return (
-    <svg width="100%" height={H} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
-      <defs>
-        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={color} stopOpacity="0.28" />
-          <stop offset="100%" stopColor={color} stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <polygon points={area} fill={`url(#${id})`} />
-      <polyline
-        points={line}
-        fill="none"
-        stroke={color}
-        strokeWidth={2}
-        vectorEffect="non-scaling-stroke"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
-      <circle cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r={2.6} fill={color} />
+    <svg width={width} height={height} aria-hidden="true" style={{ display: 'block' }}>
+      {at.length > 1 && (
+        <polyline
+          points={at.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}
+          fill="none"
+          stroke={color}
+          strokeWidth={2}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+      )}
+      <circle cx={end.x} cy={end.y} r={4.5} fill="var(--surface)" />
+      <circle cx={end.x} cy={end.y} r={3} fill={color} />
     </svg>
+  )
+}
+
+/** Rounded top, square baseline — a single path so the fill is one shape. */
+function barPath(x: number, y: number, w: number, h: number): string {
+  const r = Math.min(4, w / 2, h)
+  const f = (n: number) => n.toFixed(1)
+  return (
+    `M${f(x)},${f(y + h)}L${f(x)},${f(y + r)}Q${f(x)},${f(y)} ${f(x + r)},${f(y)}` +
+    `L${f(x + w - r)},${f(y)}Q${f(x + w)},${f(y)} ${f(x + w)},${f(y + r)}` +
+    `L${f(x + w)},${f(y + h)}Z`
   )
 }
 
@@ -64,203 +90,396 @@ export interface Column {
 }
 
 /**
- * A small column chart for a single trend series (e.g. weekly volume).
- * Emphasis coloring: the highlighted column carries the accent, the rest a
- * de-emphasis gray — the trend shape lives in the heights, so gray still reads.
- * Only the annotated column shows its value (labels stay sparing); first/last
- * columns get an x-label. Marks: ≤24px wide, 4px rounded cap square at the
- * baseline, grown from one hairline baseline.
+ * A small column chart for a single trend series (e.g. weekly volume). One
+ * column at a time carries its value and label: the highlighted one, or the
+ * one you tap or slide to.
  */
 export function BarChart({
   columns,
+  label,
   height = 132,
   color = 'var(--accent)',
-  mutedColor = 'var(--border-strong)',
   formatValue = (v: number) => String(Math.round(v)),
 }: {
   columns: Column[]
+  /** What the columns are, for a screen reader. */
+  label: string
   height?: number
   color?: string
-  mutedColor?: string
   formatValue?: (v: number) => string
 }) {
-  const W = 320
-  const H = height
-  const padX = 4
-  const padT = 20 // room for the value label above a column
-  const padB = 18 // room for the x-axis labels
+  const [ref, W] = useWidth(320)
+  const [picked, setPicked] = useState<number | null>(null)
   if (columns.length === 0) return <div className="center-empty small">No data yet.</div>
 
+  const padT = 20 // room for the value label above a column
+  const padB = 20 // room for the x-axis labels
   const max = Math.max(1, ...columns.map((c) => c.value))
-  const plotW = W - padX * 2
-  const plotH = H - padT - padB
+  const plotH = height - padT - padB
   const baseY = padT + plotH
-  const band = plotW / columns.length
+  const band = W / columns.length
   const barW = Math.max(4, Math.min(24, band - 6)) // ≤24px, ≥6px of air between bars
-  const capR = Math.min(4, barW / 2)
-
-  // Rounded top, square baseline — a single path so the fill is one shape.
-  const barPath = (x: number, y: number, w: number, h: number) => {
-    const r = Math.min(capR, h)
-    return (
-      `M${x.toFixed(1)},${(y + h).toFixed(1)}` +
-      `L${x.toFixed(1)},${(y + r).toFixed(1)}` +
-      `Q${x.toFixed(1)},${y.toFixed(1)} ${(x + r).toFixed(1)},${y.toFixed(1)}` +
-      `L${(x + w - r).toFixed(1)},${y.toFixed(1)}` +
-      `Q${(x + w).toFixed(1)},${y.toFixed(1)} ${(x + w).toFixed(1)},${(y + r).toFixed(1)}` +
-      `L${(x + w).toFixed(1)},${(y + h).toFixed(1)}Z`
-    )
-  }
 
   const hi = columns.findIndex((c) => c.highlight)
-  const annotate = hi >= 0 ? hi : columns.length - 1
+  const last = columns.length - 1
+  const active = picked ?? (hi >= 0 ? hi : last)
+  const anchor = (i: number) => (i <= 1 ? 'start' : i >= last - 1 ? 'end' : 'middle')
+  const anchorX = (i: number) => {
+    const cx = band * i + band / 2
+    return i <= 1 ? cx - barW / 2 : i >= last - 1 ? cx + barW / 2 : cx
+  }
+  const pick = (e: React.PointerEvent<SVGSVGElement>) => {
+    const x = e.clientX - e.currentTarget.getBoundingClientRect().left
+    setPicked(Math.max(0, Math.min(last, Math.floor(x / band))))
+  }
+  const summary = columns.map((c) => `${c.label} ${formatValue(c.value)}`).join(', ')
 
   return (
-    <svg width="100%" viewBox={`0 0 ${W} ${H}`} role="img">
-      <line
-        x1={padX}
-        x2={W - padX}
-        y1={baseY}
-        y2={baseY}
-        stroke="var(--border)"
-        strokeWidth={1}
-      />
-      {columns.map((c, i) => {
-        const h = (c.value / max) * plotH
-        const cx = padX + band * i + band / 2
-        const x = cx - barW / 2
-        const y = baseY - h
-        const first = i === 0
-        const last = i === columns.length - 1
-        return (
-          <g key={i}>
-            {h > 0.5 && (
-              <path d={barPath(x, y, barW, h)} fill={c.highlight ? color : mutedColor} />
-            )}
-            {i === annotate && (
-              <text
-                x={first ? x : last ? x + barW : cx}
-                y={y - 6}
-                fontSize={11}
-                fontWeight={700}
-                fill="var(--muted)"
-                textAnchor={first ? 'start' : last ? 'end' : 'middle'}
-              >
-                {formatValue(c.value)}
-              </text>
-            )}
-          </g>
-        )
-      })}
-      <text x={padX} y={H - 5} fontSize={9.5} fill="var(--faint)">
-        {columns[0].label}
-      </text>
-      {columns.length > 1 && (
-        <text x={W - padX} y={H - 5} fontSize={9.5} fill="var(--faint)" textAnchor="end">
-          {columns[columns.length - 1].label}
+    <div ref={ref}>
+      <svg
+        className="chart-hit"
+        width={W}
+        height={height}
+        role="img"
+        aria-label={`${label}: ${summary}`}
+        onPointerDown={pick}
+        onPointerMove={pick}
+        onPointerLeave={(e) => e.pointerType === 'mouse' && setPicked(null)}
+      >
+        <line x1={0} x2={W} y1={baseY} y2={baseY} stroke="var(--border-strong)" strokeWidth={1} />
+        {columns.map((c, i) => {
+          const h = (c.value / max) * plotH
+          const y = baseY - h
+          return (
+            <g key={i}>
+              {h > 0.5 && (
+                <path
+                  d={barPath(band * i + band / 2 - barW / 2, y, barW, h)}
+                  fill={i === active ? color : 'var(--border-strong)'}
+                />
+              )}
+              {i === active && (
+                <text
+                  x={anchorX(i)}
+                  y={y - 6}
+                  className="chart-text strong"
+                  textAnchor={anchor(i)}
+                >
+                  {formatValue(c.value)}
+                </text>
+              )}
+            </g>
+          )
+        })}
+        <text x={anchorX(active)} y={height - 5} className="chart-text" textAnchor={anchor(active)}>
+          {columns[active].label}
         </text>
-      )}
-    </svg>
+        {active > 3 && (
+          <text x={anchorX(0)} y={height - 5} className="chart-text">
+            {columns[0].label}
+          </text>
+        )}
+      </svg>
+    </div>
   )
 }
 
-export interface ChartPoint {
-  label: string
-  y: number
+export interface GoalWeek {
+  /** ISO of the week's Monday. */
+  weekStart: string
+  workouts: number
+  goal: number
+  current: boolean
+  /** Before the first workout ever — left blank rather than shown as a miss. */
+  before?: boolean
 }
 
+/** Workouts per week as bars against the goal each week had. */
+export function WeekBars({ weeks, height = 124 }: { weeks: GoalWeek[]; height?: number }) {
+  const [ref, W] = useWidth(320)
+  if (!weeks.length) return null
+  const padT = 18
+  const padB = 20
+  const padR = 46 // the goal's name, at the end of its line
+  const plotW = W - padR
+  const plotH = height - padT - padB
+  const baseY = padT + plotH
+  const max = Math.max(1, ...weeks.map((w) => Math.max(w.workouts, w.goal)))
+  const band = plotW / weeks.length
+  const barW = Math.min(24, band - 8)
+  const yAt = (v: number) => baseY - (v / max) * plotH
+  // The goal as it stood week by week — one step per change.
+  const goalLine = weeks
+    .map((w, i) => `${i ? 'L' : 'M'}${band * i},${yAt(w.goal)}L${band * (i + 1)},${yAt(w.goal)}`)
+    .join('')
+  const goal = weeks[weeks.length - 1].goal
+  const summary = weeks
+    .filter((w) => !w.before)
+    .map((w) => `${w.current ? 'this week' : shortDate(w.weekStart)} ${w.workouts} of ${w.goal}`)
+    .join(', ')
+  return (
+    <div ref={ref}>
+      <svg
+        width={W}
+        height={height}
+        role="img"
+        aria-label={`Workouts each week against your goal: ${summary}`}
+        style={{ display: 'block' }}
+      >
+        <line x1={0} x2={plotW} y1={baseY} y2={baseY} stroke="var(--border-strong)" />
+        {weeks.map((w, i) => {
+          if (w.before) return null
+          const cx = band * i + band / 2
+          const y = yAt(w.workouts)
+          return (
+            <g key={w.weekStart}>
+              {w.workouts > 0 && (
+                <path
+                  d={barPath(cx - barW / 2, y, barW, baseY - y)}
+                  fill={w.workouts >= w.goal ? 'var(--accent)' : 'var(--border-strong)'}
+                />
+              )}
+            </g>
+          )
+        })}
+        <path
+          d={goalLine}
+          fill="none"
+          stroke="var(--muted)"
+          strokeWidth={1.5}
+          strokeDasharray="6 4"
+        />
+        <text x={plotW + 6} y={yAt(goal) + 4} className="chart-text">
+          goal {goal}
+        </text>
+        {weeks.map((w, i) =>
+          w.before ? null : (
+            <text
+              key={w.weekStart}
+              x={band * i + band / 2}
+              y={Math.min(yAt(w.workouts), baseY) - 6}
+              className="chart-text strong halo"
+              textAnchor="middle"
+            >
+              {w.workouts}
+            </text>
+          ),
+        )}
+        <text x={2} y={height - 5} className="chart-text">
+          {shortDate(weeks[0].weekStart)}
+        </text>
+        <text x={plotW} y={height - 5} className="chart-text" textAnchor="end">
+          this week
+        </text>
+      </svg>
+    </div>
+  )
+}
+
+/** Clean tick values covering lo…hi: whole-number-ish steps, 2–4 intervals. */
+export function niceTicks(lo: number, hi: number, minStep = 1): number[] {
+  if (hi - lo < minStep) {
+    const mid = (hi + lo) / 2
+    lo = mid - minStep
+    hi = mid + minStep
+  }
+  const raw = (hi - lo) / 3
+  const mag = 10 ** Math.floor(Math.log10(raw))
+  const step = Math.max(
+    minStep,
+    [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw - 1e-9) ?? 10 * mag,
+  )
+  const out: number[] = []
+  for (let v = Math.floor(lo / step + 1e-9) * step; ; v += step) {
+    out.push(Math.round(v * 1000) / 1000)
+    if (v >= hi - 1e-9) break
+  }
+  return out
+}
+
+const DAY = 86_400_000
+
+/** Labels along the time axis: month starts on a long span, else both ends. */
+function timeTicks(t0: number, t1: number): { t: number; label: string }[] {
+  if (t1 - t0 < 62 * DAY) {
+    return t1 - t0 < DAY
+      ? [{ t: t0, label: shortDate(t0) }]
+      : [t0, t1].map((t) => ({ t, label: shortDate(t) }))
+  }
+  const months: Date[] = []
+  const d = new Date(t0)
+  d.setHours(0, 0, 0, 0)
+  d.setDate(1)
+  for (;;) {
+    d.setMonth(d.getMonth() + 1)
+    if (d.getTime() > t1) break
+    months.push(new Date(d))
+  }
+  const every = Math.ceil(months.length / 5)
+  return months
+    .filter((_, i) => i % every === 0)
+    .map((m) => ({
+      t: m.getTime(),
+      label: m.toLocaleDateString(undefined, {
+        month: 'short',
+        ...(months.length > 11 ? { year: '2-digit' } : {}),
+      }),
+    }))
+}
+
+/**
+ * One series over real time. The readout above the plot shows the latest value
+ * until you tap or drag across it; the axis starts where the data does, so the
+ * line is never filled down to a baseline that isn't zero.
+ */
 export function LineChart({
   points,
+  label,
   color = 'var(--accent-ink)',
-  height = 150,
+  height = 170,
   formatY = (v: number) => String(Math.round(v)),
+  formatTick = formatY,
+  minStep = 1,
 }: {
-  points: ChartPoint[]
+  points: TimePoint[]
+  /** What the line is, e.g. "Estimated 1RM". */
+  label: string
   color?: string
   height?: number
+  /** The value in the readout, with its unit. */
   formatY?: (v: number) => string
+  /** The same on the axis, where the unit can go. */
+  formatTick?: (v: number) => string
+  /** Smallest gap between axis ticks. */
+  minStep?: number
 }) {
-  const W = 320
-  const H = height
-  const padL = 34
-  const padR = 10
-  const padT = 12
-  const padB = 22
-
-  if (points.length === 0) {
-    return <div className="center-empty small">No data yet.</div>
-  }
+  const [ref, W] = useWidth(320)
+  const [picked, setPicked] = useState<number | null>(null)
+  if (points.length === 0) return <div className="center-empty small">No data yet.</div>
 
   const ys = points.map((p) => p.y)
-  let min = Math.min(...ys)
-  let max = Math.max(...ys)
-  if (min === max) {
-    min = min - 1
-    max = max + 1
+  const ticks = niceTicks(Math.min(...ys), Math.max(...ys), minStep)
+  const tickLabels = ticks.map(formatTick)
+  const lo = ticks[0]
+  const hi = ticks[ticks.length - 1]
+  const last = points.length - 1
+  const t0 = points[0].t
+  const t1 = points[last].t
+
+  const padL = Math.max(...tickLabels.map((l) => l.length)) * 6.6 + 10
+  const padR = 8
+  const padT = 8
+  const padB = 22
+  const plotW = Math.max(40, W - padL - padR)
+  const plotH = height - padT - padB
+  const xAt = (t: number) => padL + (t1 > t0 ? ((t - t0) / (t1 - t0)) * plotW : plotW / 2)
+  const yAt = (v: number) => padT + (1 - (v - lo) / (hi - lo)) * plotH
+
+  const active = Math.min(picked ?? last, last)
+  const sel = points[active]
+  const pick = (e: React.PointerEvent<SVGSVGElement>) => {
+    const x = e.clientX - e.currentTarget.getBoundingClientRect().left
+    let best = 0
+    points.forEach((p, i) => {
+      if (Math.abs(xAt(p.t) - x) < Math.abs(xAt(points[best].t) - x)) best = i
+    })
+    setPicked(best)
   }
-  const span = max - min
-  const plotW = W - padL - padR
-  const plotH = H - padT - padB
-
-  const xAt = (i: number) =>
-    padL + (points.length === 1 ? plotW / 2 : (i / (points.length - 1)) * plotW)
-  const yAt = (v: number) => padT + (1 - (v - min) / span) * plotH
-
-  const linePts = points.map((p, i) => `${xAt(i).toFixed(1)},${yAt(p.y).toFixed(1)}`)
-  const line = linePts.join(' ')
-  const area = `${xAt(0).toFixed(1)},${(padT + plotH).toFixed(1)} ${line} ${xAt(
-    points.length - 1,
-  ).toFixed(1)},${(padT + plotH).toFixed(1)}`
-
-  const gridYs = [max, (max + min) / 2, min]
-  const id = `lg-${color.replace(/[^a-z]/gi, '')}`
+  const onKey = (e: React.KeyboardEvent) => {
+    const to =
+      e.key === 'ArrowLeft' ? active - 1
+      : e.key === 'ArrowRight' ? active + 1
+      : e.key === 'Home' ? 0
+      : e.key === 'End' ? last
+      : null
+    if (to == null) return
+    e.preventDefault()
+    setPicked(Math.max(0, Math.min(last, to)))
+  }
+  const say = (p: TimePoint) => `${formatY(p.y)} on ${shortDate(p.t)}`
+  const summary =
+    points.length === 1
+      ? `${label}: ${say(points[0])}.`
+      : `${label}, ${points.length} sessions: from ${say(points[0])} to ${say(points[last])}. ` +
+        `Lowest ${formatY(Math.min(...ys))}, highest ${formatY(Math.max(...ys))}.`
 
   return (
-    <svg width="100%" viewBox={`0 0 ${W} ${H}`} role="img">
-      <defs>
-        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={color} stopOpacity="0.25" />
-          <stop offset="100%" stopColor={color} stopOpacity="0" />
-        </linearGradient>
-      </defs>
-
-      {gridYs.map((gy, i) => (
-        <g key={i}>
+    <div
+      ref={ref}
+      className="line-chart"
+      {...(points.length > 1
+        ? {
+            role: 'slider',
+            tabIndex: 0,
+            'aria-valuemin': 1,
+            'aria-valuemax': points.length,
+            'aria-valuenow': active + 1,
+            'aria-valuetext': say(sel),
+            onKeyDown: onKey,
+          }
+        : { role: 'img' })}
+      aria-label={summary}
+    >
+      <div className="chart-readout" aria-hidden="true">
+        <b>{formatY(sel.y)}</b>
+        <span>{active === last ? `latest, ${shortDate(sel.t)}` : shortDate(sel.t)}</span>
+      </div>
+      <svg
+        className="chart-hit"
+        width={W}
+        height={height}
+        aria-hidden="true"
+        onPointerDown={pick}
+        onPointerMove={pick}
+        onPointerLeave={(e) => e.pointerType === 'mouse' && setPicked(null)}
+      >
+        {ticks.map((v, i) => (
+          <g key={v}>
+            <line x1={padL} x2={W - padR} y1={yAt(v)} y2={yAt(v)} stroke="var(--border)" />
+            {tickLabels[i] !== tickLabels[i - 1] && (
+              <text x={padL - 8} y={yAt(v) + 4} className="chart-text" textAnchor="end">
+                {tickLabels[i]}
+              </text>
+            )}
+          </g>
+        ))}
+        {timeTicks(t0, t1).map((tick, i, all) => {
+          const x = xAt(tick.t)
+          const ends = t1 - t0 < 62 * DAY && all.length === 2
+          return (
+            <text
+              key={tick.t}
+              x={x}
+              y={height - 5}
+              className="chart-text"
+              textAnchor={ends ? (i === 0 ? 'start' : 'end') : x > W - 24 ? 'end' : 'middle'}
+            >
+              {tick.label}
+            </text>
+          )
+        })}
+        {points.length > 1 && (
           <line
-            x1={padL}
-            x2={W - padR}
-            y1={yAt(gy)}
-            y2={yAt(gy)}
-            stroke="var(--border)"
-            strokeWidth={1}
+            x1={xAt(sel.t)}
+            x2={xAt(sel.t)}
+            y1={padT}
+            y2={padT + plotH}
+            stroke={picked == null ? 'none' : 'var(--faint)'}
           />
-          <text x={4} y={yAt(gy) + 3.5} fontSize={9.5} fill="var(--faint)">
-            {formatY(gy)}
-          </text>
-        </g>
-      ))}
-
-      <polygon points={area} fill={`url(#${id})`} />
-      <polyline
-        points={line}
-        fill="none"
-        stroke={color}
-        strokeWidth={2.2}
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
-      {points.map((p, i) => (
-        <circle key={i} cx={xAt(i)} cy={yAt(p.y)} r={2.4} fill={color} />
-      ))}
-
-      <text x={padL} y={H - 6} fontSize={9.5} fill="var(--faint)">
-        {points[0].label}
-      </text>
-      {points.length > 1 && (
-        <text x={W - padR} y={H - 6} fontSize={9.5} fill="var(--faint)" textAnchor="end">
-          {points[points.length - 1].label}
-        </text>
-      )}
-    </svg>
+        )}
+        <polyline
+          points={points.map((p) => `${xAt(p.t).toFixed(1)},${yAt(p.y).toFixed(1)}`).join(' ')}
+          fill="none"
+          stroke={color}
+          strokeWidth={2}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+        {plotW / points.length > 10 &&
+          points.map((p, i) => <circle key={i} cx={xAt(p.t)} cy={yAt(p.y)} r={2.5} fill={color} />)}
+        <circle cx={xAt(sel.t)} cy={yAt(sel.y)} r={7} fill="var(--surface)" />
+        <circle cx={xAt(sel.t)} cy={yAt(sel.y)} r={5} fill={color} />
+      </svg>
+    </div>
   )
 }

@@ -1,21 +1,47 @@
 import { getExercise } from '../program/exercises'
+import { liftStatus } from '../program/metrics'
 import { formatKg, formatLoad, ladderFor, prevRung, resolveIncrements } from '../program/ladder'
 import { formatSeconds } from '../program/analytics'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useStore, type SessionSummary } from '../store/useStore'
 import { BodyModal, todayKey } from '../ui/BodyModal'
 import { daysSince, performBackup } from '../ui/backup'
 import { Coach } from '../ui/components'
+import { formatDecimal, formatEstimate, topRecords, trendOnly } from '../ui/format'
 import { ArrowUp, Body, Check, Download, Info, Trophy } from '../ui/icons'
-import type { PRRecord } from '../storage/types'
+import type { PRRecord, SessionLog } from '../storage/types'
 
 function prLabel(pr: PRRecord): string {
   if (pr.kind === 'hold') return `${formatSeconds(pr.value)} — longest set yet`
+  const def = getExercise(pr.exerciseId)
   if (pr.kind === 'reps') {
-    const equipment = getExercise(pr.exerciseId).equipment
-    return `${pr.value} reps @ ${formatLoad(equipment, pr.weightKg ?? 0)} — most ever at this load`
+    return `${pr.value} reps at ${formatLoad(def.equipment, pr.weightKg ?? 0)} — most ever at this load`
   }
-  return `est. 1RM ${formatKg(pr.value)} — all-time strength best`
+  const set = `${pr.reps ?? ''} × ${formatKg(pr.weightKg ?? 0)}`
+  return trendOnly(def)
+    ? `${set} — your best set yet`
+    : `${set} — best estimated max yet (${formatEstimate(pr.value)})`
+}
+
+/** The lift from this workout that's fewest reps short of its next step. */
+function closestLift(session: SessionLog | undefined, sessions: SessionLog[]) {
+  let best: { exerciseId: string; left: number; last: number; goal: number; kg: number } | null =
+    null
+  for (const log of session?.exercises ?? []) {
+    if (log.leveledUp || !log.sets.some((s) => s.done)) continue
+    const st = liftStatus(log.exerciseId, sessions, log.slot)
+    if (!st || st.goalTotal <= 0) continue
+    const left = st.goalTotal - st.lastTotal
+    if (left <= 0 || (best && left >= best.left)) continue
+    best = {
+      exerciseId: log.exerciseId,
+      left,
+      last: st.lastTotal,
+      goal: st.goalTotal,
+      kg: log.weightKg,
+    }
+  }
+  return best
 }
 
 export function Summary({ summary }: { summary: SessionSummary }) {
@@ -28,7 +54,10 @@ export function Summary({ summary }: { summary: SessionSummary }) {
   const setTab = useStore((s) => s.setTab)
   const closeOverlay = useStore((s) => s.closeOverlay)
   const resumeSession = useStore((s) => s.resumeSession)
-  const session = useStore((s) => s.sessions.find((x) => x.id === summary.sessionId))
+  const sessions = useStore((s) => s.sessions)
+  const session = sessions.find((x) => x.id === summary.sessionId)
+  const closest = useMemo(() => closestLift(session, sessions), [session, sessions])
+  const records = topRecords(summary.prs)
   const updateSession = useStore((s) => s.updateSession)
   const bodyToday = useStore((s) => s.bodyStats.find((b) => b.date === todayKey()))
   const upsertBodyStat = useStore((s) => s.upsertBodyStat)
@@ -95,28 +124,24 @@ export function Summary({ summary }: { summary: SessionSummary }) {
           </div>
         )}
 
-        {summary.prs.length > 0 && (
+        {records.length > 0 && (
           <>
             <div className="eyebrow">
               <span className="row" style={{ gap: 6 }}>
-                <Trophy size={14} /> Personal records ({summary.prs.length})
+                <Trophy size={14} /> {records.length === 1 ? 'Record' : `Records (${records.length})`}
               </span>
             </div>
             <div className="card">
-              {[...new Set(summary.prs.map((p) => p.exerciseId))].map((exId) => (
-                <div className="set-row" key={exId} style={{ alignItems: 'flex-start' }}>
+              {records.map((pr) => (
+                <div className="set-row" key={pr.exerciseId} style={{ alignItems: 'flex-start' }}>
                   <span style={{ color: 'var(--accent-ink)', marginTop: 2 }}>
                     <Trophy size={20} />
                   </span>
                   <div className="grow">
-                    <div style={{ fontWeight: 700 }}>{getExercise(exId).name}</div>
-                    {summary.prs
-                      .filter((p) => p.exerciseId === exId)
-                      .map((p) => (
-                        <div className="tiny muted" key={p.kind} style={{ marginTop: 2 }}>
-                          {prLabel(p)}
-                        </div>
-                      ))}
+                    <div style={{ fontWeight: 700 }}>{getExercise(pr.exerciseId).name}</div>
+                    <div className="small muted" style={{ marginTop: 2 }}>
+                      {prLabel(pr)}
+                    </div>
                   </div>
                 </div>
               ))}
@@ -139,7 +164,7 @@ export function Summary({ summary }: { summary: SessionSummary }) {
                   </span>
                   <div className="grow">
                     <div style={{ fontWeight: 700 }}>{getExercise(lu.exerciseId).name}</div>
-                    <div className="tiny faint">
+                    <div className="tiny muted">
                       {getExercise(lu.exerciseId).equipment === 'none'
                         ? 'hold target raised'
                         : 'load raised'}
@@ -159,11 +184,31 @@ export function Summary({ summary }: { summary: SessionSummary }) {
               to the top of the range, then climb again.
             </Coach>
           </>
-        ) : summary.prs.length > 0 ? null : (
+        ) : records.length > 0 || closest ? null : (
           <Coach tone="info">
             No level-ups this time — that&rsquo;s normal. Beat at least one set next
             session and you&rsquo;re trending the right way.
           </Coach>
+        )}
+
+        {closest && (
+          <>
+            <div className="eyebrow">Closest to the next step</div>
+            <div className="card">
+              <div className="row between" style={{ alignItems: 'baseline' }}>
+                <span style={{ fontWeight: 700 }}>{getExercise(closest.exerciseId).name}</span>
+                <span className="small muted" style={{ flexShrink: 0 }}>
+                  {formatLoad(getExercise(closest.exerciseId).equipment, closest.kg)}
+                </span>
+              </div>
+              <div className="small muted" style={{ margin: '2px 0 10px' }}>
+                {closest.last} of {closest.goal} reps. {closest.left} more and it moves up.
+              </div>
+              <div className="bar">
+                <span style={{ width: `${(closest.last / closest.goal) * 100}%` }} />
+              </div>
+            </div>
+          </>
         )}
 
         {summary.failureSets >= 6 && (
@@ -197,7 +242,7 @@ export function Summary({ summary }: { summary: SessionSummary }) {
                         Drop to {formatLoad(def.equipment, drop)}
                       </button>
                     ) : (
-                      <div className="tiny faint">Already at the lightest setting.</div>
+                      <div className="tiny muted">Already at the lightest setting.</div>
                     )}
                   </div>
                 )
@@ -233,7 +278,7 @@ export function Summary({ summary }: { summary: SessionSummary }) {
               <Body size={18} className="muted" />
               <span className="small" style={{ fontWeight: 700 }}>
                 {bodyToday?.bodyweightKg != null
-                  ? `Bodyweight ${bodyToday.bodyweightKg} kg`
+                  ? `Bodyweight ${formatDecimal(bodyToday.bodyweightKg)} kg`
                   : 'Bodyweight, protein, sleep'}
               </span>
             </span>

@@ -7,6 +7,7 @@ import {
   resolveIncrements,
   type Increments,
 } from '../program/ladder'
+import { consistency, withWeeklyGoal } from '../program/metrics'
 import { performBackup, daysSince } from '../ui/backup'
 import { Modal, Segmented, Stepper } from '../ui/components'
 import { Download, Trash, Upload } from '../ui/icons'
@@ -64,6 +65,26 @@ export function Settings() {
         <div>
           <h1>Settings</h1>
           <div className="sub">Tune the app and look after your data.</div>
+        </div>
+      </div>
+
+      <div className="eyebrow">Your goal</div>
+      <div className="card">
+        <div className="row between">
+          <div className="grow">
+            <div style={{ fontWeight: 700 }}>Workouts per week</div>
+            <div className="tiny muted">
+              Sets your streak from this week on. Past weeks keep the goal they had.
+            </div>
+          </div>
+          <div style={{ flexShrink: 0 }}>
+            <Stepper
+              value={consistency(settings, sessions).goal}
+              min={1}
+              max={7}
+              onChange={(goal) => updateSettings({ weeklyGoals: withWeeklyGoal(settings, goal) })}
+            />
+          </div>
         </div>
       </div>
 

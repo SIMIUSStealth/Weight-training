@@ -10,22 +10,34 @@ import {
 import { getWeeklyPlan, planSlotFor } from '../program/plan'
 import { computeRecommendation, defaultProgress, isLoaded } from '../program/progression'
 import { getGuide } from '../program/guides'
-import { collectBests, tracksOneRM } from '../program/records'
+import { liftStatus, strengthTrend, type LiftStatus, type StrengthTrend } from '../program/metrics'
+import { collectBests } from '../program/records'
+import { setKg } from '../program/sets'
 import {
   formatKg,
   formatLoad,
   formatLoadShort,
+  isRelativeLoad,
   isTopRung,
   ladderFor,
   nextRung,
   prevRung,
   resolveIncrements,
 } from '../program/ladder'
-import { exerciseSeries, formatSeconds, relativeDay } from '../program/analytics'
+import { exerciseSeries, exerciseUsage, formatSeconds, relativeDay } from '../program/analytics'
 import { useStore } from '../store/useStore'
-import { LineChart } from '../ui/charts'
-import { Coach, GuideLink, Modal, MuscleChip, muscleColor, WeightPad } from '../ui/components'
+import { LineChart, type TimePoint } from '../ui/charts'
+import { Coach, GuideLink, Modal, MuscleChip, WeightPad } from '../ui/components'
+import { Disclosure } from '../ui/Disclosure'
+import {
+  effortLabel,
+  formatCount,
+  formatEstimate,
+  formatLoadChange,
+  trendOnly,
+} from '../ui/format'
 import { Calculator, ChevronLeft, ChevronRight, Minus, Plus, Trophy } from '../ui/icons'
+import type { ExerciseLog, SessionLog, SetLog } from '../storage/types'
 
 export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
   const sessions = useStore((s) => s.sessions)
@@ -46,7 +58,6 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
   const def = effectiveDef(getExercise(exerciseId), slot?.id)
   const p = progress[exerciseId] ?? defaultProgress(def)
   const options = slot ? slotOptions(slot.id) : []
-  const color = muscleColor(def.muscle)
   const increments = useMemo(
     () => resolveIncrements(settings.increments),
     [settings.increments],
@@ -54,23 +65,19 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
   const ladder = ladderFor(def.equipment, increments)
   const loaded = isLoaded(def)
 
-  // Both walk the full session history — recompute only when the data does,
+  // These walk the full session history — recompute only when the data does,
   // not on every stepper tap.
   const rec = useMemo(
     () => computeRecommendation(def, p, sessions, increments),
     [def, p, sessions, increments],
   )
-  const { series, loadPoints, topPoints, rmPoints } = useMemo(() => {
-    const series = exerciseSeries(exerciseId, sessions)
-    return {
-      series,
-      loadPoints: series.map((s) => ({ label: relativeDay(s.date), y: s.load })),
-      topPoints: series.map((s) => ({ label: relativeDay(s.date), y: s.best })),
-      rmPoints: series
-        .filter((s) => s.oneRM > 0)
-        .map((s) => ({ label: relativeDay(s.date), y: s.oneRM })),
-    }
-  }, [exerciseId, sessions])
+  const history = useMemo(() => liftHistory(exerciseId, sessions), [exerciseId, sessions])
+  const usage = useMemo(() => exerciseUsage(sessions), [sessions])
+  const status = useMemo(
+    () => liftStatus(exerciseId, sessions, slot?.id),
+    [exerciseId, sessions, slot?.id],
+  )
+  const { main, more } = useMemo(() => liftCharts(def, sessions, history), [def, sessions, history])
 
   const bests = useMemo(() => collectBests(exerciseId, sessions), [exerciseId, sessions])
   const hasBests =
@@ -82,7 +89,8 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
   const bestLabel = (() => {
     if (isTime) return `${formatSeconds(bests.longestHold)} ${isHold ? 'hold' : 'set'}`
     if (bests.best1RM > 0) {
-      return `${bests.best1RMReps} × ${formatKg(bests.best1RMWeightKg ?? 0)} · est. 1RM ${formatKg(bests.best1RM)}`
+      const set = `${bests.best1RMReps} × ${formatKg(bests.best1RMWeightKg ?? 0)}`
+      return trendOnly(def) ? set : `${set} · est. max ${formatEstimate(bests.best1RM)}`
     }
     const top = bests.topSet
     return top ? `${top.reps} reps @ ${formatLoad(def.equipment, top.weightKg)}` : ''
@@ -103,11 +111,21 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
       </div>
 
       <div className="overlay-body">
+        <StatusCard
+          status={status}
+          started={history.length > 0}
+          justLeveledUp={rec.justLeveledUp}
+          load={loaded ? formatLoad(def.equipment, p.currentWeightKg) : ''}
+          last={history[0]}
+          targetSeconds={isTime ? (p.targetSeconds ?? def.startSeconds ?? 30) : undefined}
+          sets={def.sets}
+        />
+
         {/* current setting + adjust */}
         <div className="card">
           <div className="row between">
             <div>
-              <div className="tiny faint">
+              <div className="tiny muted">
                 {isHold
                   ? 'TARGET HOLD'
                   : !loaded
@@ -182,16 +200,69 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
             )}
           </div>
           {def.holdNote && (
-            <div className="tiny faint" style={{ marginTop: 8 }}>
+            <div className="tiny muted" style={{ marginTop: 8 }}>
               {def.holdNote}
             </div>
           )}
         </div>
 
+        {/* the one chart that answers "is this going up?" */}
+        {main ? (
+          <div className="card">
+            <div className="card-title">{main.title}</div>
+            <div className="small muted" style={{ margin: '2px 0 10px' }}>
+              {main.sub}
+            </div>
+            <LineChart
+              key={exerciseId}
+              points={main.points}
+              label={main.title}
+              formatY={main.formatY}
+              formatTick={main.formatTick}
+              minStep={main.minStep}
+            />
+            {main.note && (
+              <p className="fine" style={{ margin: '10px 0 0' }}>
+                {main.note}
+              </p>
+            )}
+            {more.length > 0 && (
+              <Disclosure title="More charts" sub={more.map((m) => m.title).join(', ')}>
+                {more.map((m) => (
+                  <div key={m.title} style={{ marginTop: 8, marginBottom: 14 }}>
+                    <div className="small" style={{ fontWeight: 700 }}>
+                      {m.title}
+                    </div>
+                    <div className="small muted" style={{ margin: '2px 0 8px' }}>
+                      {m.sub}
+                    </div>
+                    <LineChart
+                      points={m.points}
+                      label={m.title}
+                      height={140}
+                      formatY={m.formatY}
+                      formatTick={m.formatTick}
+                    />
+                  </div>
+                ))}
+              </Disclosure>
+            )}
+          </div>
+        ) : history.length === 1 ? (
+          <Coach tone="info">One session logged. Your chart starts with the next one.</Coach>
+        ) : null}
+
+        {rec.coach && status?.state !== 'stuck' && !rec.justLeveledUp && (
+          <Coach tone={rec.stalled ? 'stall' : 'info'}>
+            {rec.coach}
+          </Coach>
+        )}
+        {rec.effortNote && <Coach tone="info">{rec.effortNote}</Coach>}
+
         {hasBests && (
           <div className="card" style={{ padding: '12px 16px' }}>
             <div className="row between">
-              <span className="row tiny faint" style={{ gap: 6, fontWeight: 700 }}>
+              <span className="row tiny muted" style={{ gap: 6, fontWeight: 700 }}>
                 <Trophy size={14} /> ALL-TIME BEST
               </span>
               <span className="small" style={{ fontWeight: 700 }}>
@@ -200,13 +271,6 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
             </div>
           </div>
         )}
-
-        {rec.coach && (
-          <Coach tone={rec.justLeveledUp ? 'up' : rec.stalled ? 'stall' : 'info'}>
-            {rec.coach}
-          </Coach>
-        )}
-        {rec.effortNote && <Coach tone="info">{rec.effortNote}</Coach>}
 
         {/* swap to a variation */}
         {slot && options.length > 1 && (
@@ -221,7 +285,7 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
             <div className="card" style={{ padding: '4px 16px' }}>
               {options.map((opt) => {
                 const isCurrent = opt.id === exerciseId
-                const seen = !!progress[opt.id]
+                const times = usage.get(opt.id)?.count ?? 0
                 return (
                   <button
                     key={opt.id}
@@ -245,9 +309,9 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
                           </span>
                         )}
                       </div>
-                      <div className="tiny faint">
+                      <div className="tiny muted">
                         {setScheme(slot ? effectiveDef(opt, slot.id) : opt)}
-                        {seen && !isCurrent ? ' · has history' : ''}
+                        {times > 0 && !isCurrent ? ` · done ${times}×` : ''}
                       </div>
                     </div>
                     {!isCurrent && <ChevronRight size={18} className="faint" />}
@@ -258,89 +322,56 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
           </>
         )}
 
-        {/* charts */}
-        {series.length >= 2 ? (
-          <>
-            {rmPoints.length >= 2 && (
-              <>
-                <div className="eyebrow">Estimated 1RM (kg)</div>
-                <div className="card">
-                  <LineChart points={rmPoints} color={color} formatY={(v) => String(Math.round(v))} />
-                  <div className="tiny faint" style={{ marginTop: 6 }}>
-                    Strength, whatever the load and reps: each session&rsquo;s best set as a
-                    one-rep max (Epley).
-                  </div>
-                </div>
-              </>
-            )}
-            <div className="eyebrow">
-              {isTime ? 'Total time' : tracksOneRM(def) ? 'Work per session' : 'Total reps'}
-            </div>
-            <div className="card">
-              <LineChart
-                points={loadPoints}
-                color={color}
-                formatY={(v) => (isTime ? formatSeconds(Math.round(v)) : String(Math.round(v)))}
-              />
-            </div>
-            <div className="eyebrow">{isTime ? 'Best set (seconds)' : 'Top set (reps)'}</div>
-            <div className="card">
-              <LineChart
-                points={topPoints}
-                color={color}
-                formatY={(v) => (isTime ? formatSeconds(Math.round(v)) : String(Math.round(v)))}
-              />
-            </div>
-          </>
-        ) : (
-          <Coach tone="info">
-            Log a couple of sessions and your progress charts will appear here.
-          </Coach>
-        )}
-
         {/* history */}
-        {series.length > 0 && (
+        {history.length > 0 && (
           <>
             <div className="eyebrow">History</div>
             <div className="card">
-              {[...series].reverse().map((s, i) => (
-                <div className="list-row" key={i} style={{ alignItems: 'flex-start' }}>
+              {history.map((h) => (
+                <div className="list-row" key={h.id} style={{ alignItems: 'flex-start' }}>
                   <div className="grow">
-                    <div style={{ fontWeight: 700 }}>{relativeDay(s.date)}</div>
-                    <div className="tiny faint">
-                      {new Date(s.date).toLocaleDateString(undefined, {
-                        weekday: 'short',
-                        day: 'numeric',
-                        month: 'short',
+                    <div className="row between" style={{ alignItems: 'baseline' }}>
+                      <span style={{ fontWeight: 700 }}>
+                        {new Date(h.date).toLocaleDateString(undefined, {
+                          weekday: 'short',
+                          day: 'numeric',
+                          month: 'short',
+                        })}
+                      </span>
+                      <span style={{ fontWeight: 800 }}>
+                        {isHold ? formatSeconds(h.best) : formatLoad(def.equipment, h.weightKg)}
+                      </span>
+                    </div>
+                    <div className="row between tiny muted" style={{ marginTop: 1 }}>
+                      <span>{relativeDay(h.date)}</span>
+                      <span>
+                        {isTime ? `${formatSeconds(h.total)} in all` : `${h.total} reps`}
+                        {h.others > 0 ? ` + ${h.others} at other loads` : ''}
+                      </span>
+                    </div>
+                    <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
+                      {h.sets.map((x, j) => {
+                        const effort = effortLabel(x.rir)
+                        return (
+                          <span key={j} className="chip set-chip">
+                            <b>
+                              {isTime
+                                ? formatSeconds(x.seconds ?? 0)
+                                : `${x.reps ?? 0}${def.perArm ? '/side' : ''}`}
+                              {loaded && x.weightKg != null && x.weightKg !== h.weightKg
+                                ? ` × ${formatLoadShort(def.equipment, x.weightKg)}`
+                                : ''}
+                            </b>
+                            {effort}
+                          </span>
+                        )
                       })}
                     </div>
-                    <div className="row wrap" style={{ gap: 6, marginTop: 6 }}>
-                      {s.sets.map((v, j) => (
-                        <span
-                          key={j}
-                          className="chip"
-                          style={{ background: 'var(--surface-3)', fontWeight: 700 }}
-                        >
-                          {isTime ? formatSeconds(v) : `${v}${def.perArm ? '/side' : ''}`}
-                          {loaded && Math.abs(s.loads[j] - s.weightKg) > 1e-9
-                            ? ` × ${formatLoadShort(def.equipment, s.loads[j])}`
-                            : ''}
-                        </span>
-                      ))}
-                    </div>
-                    {s.note && (
+                    {h.note && (
                       <div className="tiny muted" style={{ marginTop: 6, fontStyle: 'italic' }}>
-                        {s.note}
+                        {h.note}
                       </div>
                     )}
-                  </div>
-                  <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontWeight: 800 }}>
-                      {isTime ? formatSeconds(s.best) : `${s.total} reps`}
-                    </div>
-                    <div className="tiny faint">
-                      {isHold ? `${def.sets} sets` : formatLoad(def.equipment, s.weightKg)}
-                    </div>
                   </div>
                 </div>
               ))}
@@ -377,13 +408,14 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
           <p className="small muted" style={{ marginTop: 0 }}>
             Replaces <strong>{def.name}</strong> in your{' '}
             <strong>{slot.label}</strong> slot from your next session.{' '}
-            {progress[swapTo.id]
-              ? 'Your saved progress for it returns where you left off.'
-              : `It starts fresh at ${
-                  swapTo.kind === 'time' && swapTo.equipment === 'none'
-                    ? formatSeconds(swapTo.startSeconds ?? 30)
-                    : formatLoad(swapTo.equipment, swapTo.startWeightKg)
-                }.`}{' '}
+            {usage.has(swapTo.id) ? 'You pick up where you left off, at ' : 'It starts at '}
+            {swapTo.kind === 'time' && swapTo.equipment === 'none'
+              ? formatSeconds(progress[swapTo.id]?.targetSeconds ?? swapTo.startSeconds ?? 30)
+              : formatLoad(
+                  swapTo.equipment,
+                  progress[swapTo.id]?.currentWeightKg ?? swapTo.startWeightKg,
+                )}
+            .{' '}
             Your {def.name} history stays untouched.
           </p>
           <button
@@ -401,4 +433,223 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
       )}
     </div>
   )
+}
+
+// ---------- the state it's in ----------
+
+const STATE_TITLE: Record<LiftStatus['state'], string> = {
+  new: 'Getting started',
+  moving: 'Moving',
+  stuck: 'Stuck',
+  rebuilding: 'Rebuilding after a break',
+}
+
+/** One line on where the lift stands, before anything else on the page. */
+function StatusCard({
+  status,
+  started,
+  justLeveledUp,
+  load,
+  last,
+  targetSeconds,
+  sets,
+}: {
+  status: LiftStatus | null
+  started: boolean
+  justLeveledUp: boolean
+  load: string
+  last?: HistoryRow
+  targetSeconds?: number
+  sets: number
+}) {
+  let title: string
+  let sub: string | undefined
+  let progress: number | undefined
+  if (!started) {
+    title = 'Not started yet'
+    sub = 'Your first session sets the baseline.'
+  } else if (targetSeconds != null) {
+    title = justLeveledUp ? 'Just moved up' : 'Moving'
+    sub = `Hold ${formatSeconds(targetSeconds)} on all ${sets} sets for the next step. Best last time: ${formatSeconds(last?.best ?? 0)}.`
+  } else if (justLeveledUp) {
+    title = `Just moved up to ${load}`
+    sub = `Expect fewer reps at first.${status ? ` ${status.goalTotal} in total is the next step.` : ''}`
+  } else if (status) {
+    title =
+      status.state === 'stuck'
+        ? `Stuck: no progress for ${status.sinceProgress} sessions`
+        : STATE_TITLE[status.state]
+    sub = `${status.lastTotal} of ${status.goalTotal} reps to the next step`
+    progress = status.goalTotal > 0 ? Math.min(1, status.lastTotal / status.goalTotal) : undefined
+  } else {
+    title = 'In progress'
+  }
+  return (
+    <div className="card">
+      <div className="card-title">{title}</div>
+      {sub && (
+        <div className="small muted" style={{ marginTop: 2 }}>
+          {sub}
+        </div>
+      )}
+      {progress != null && (
+        <div className="bar" style={{ marginTop: 10 }}>
+          <span style={{ width: `${progress * 100}%` }} />
+        </div>
+      )}
+      {!justLeveledUp && status?.message && (
+        <div className="small" style={{ marginTop: 10, lineHeight: 1.45 }}>
+          {status.message}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ---------- the sessions behind it ----------
+
+interface HistoryRow {
+  id: string
+  /** ISO date-time of the session. */
+  date: string
+  /** The working load; sets at another load carry their own. */
+  weightKg: number
+  sets: SetLog[]
+  /** Best and total at the working load: a drop set is neither. */
+  best: number
+  total: number
+  /** Reps (or seconds) done at any other load. */
+  others: number
+  note?: string
+}
+
+/** Every session of a lift, newest first. */
+function liftHistory(exerciseId: string, sessions: SessionLog[]): HistoryRow[] {
+  const rows: HistoryRow[] = []
+  for (const s of sessions) {
+    if (!s.completedAt) continue
+    const log: ExerciseLog | undefined = s.exercises.find((e) => e.exerciseId === exerciseId)
+    const sets = log?.sets.filter((x) => x.done) ?? []
+    if (!log || !sets.length) continue
+    const value = (x: SetLog) => x.reps ?? x.seconds ?? 0
+    const working = sets.filter((x) => Math.abs(setKg(log, x) - log.weightKg) < 1e-9).map(value)
+    const total = working.reduce((a, b) => a + b, 0)
+    rows.push({
+      id: s.id,
+      date: s.completedAt,
+      weightKg: log.weightKg,
+      sets,
+      best: Math.max(0, ...working),
+      total,
+      others: sets.reduce((n, x) => n + value(x), 0) - total,
+      note: log.note?.trim() || undefined,
+    })
+  }
+  return rows.sort((a, b) => (a.date < b.date ? 1 : -1))
+}
+
+// ---------- the charts ----------
+
+interface LiftChart {
+  title: string
+  sub: string
+  points: TimePoint[]
+  formatY: (v: number) => string
+  formatTick: (v: number) => string
+  minStep?: number
+  note?: string
+}
+
+/** What the trend says, in words: "Up 14% over 12 weeks." */
+function trendLine(def: ExerciseDef, t: StrengthTrend): string {
+  if (t.verdict === 'early') {
+    return `Too early for a verdict: ${t.needed} more session${t.needed === 1 ? '' : 's'}.`
+  }
+  const over = t.weeks ? ` over ${t.weeks} week${t.weeks === 1 ? '' : 's'}` : ''
+  if (t.basis === 'load' && t.from != null && t.to != null) {
+    const change = formatLoadChange(def, t.from, t.to)
+    return t.verdict === 'steady' ? `Steady${over}: ${change}.` : `${change}${over}.`
+  }
+  if (t.verdict === 'steady') return `Steady${over}, within normal day-to-day variation.`
+  return `${t.verdict === 'up' ? 'Up' : 'Down'} ${Math.abs(Math.round(t.pct ?? 0))}%${over}.`
+}
+
+/** The main chart (null until there are two sessions to join) and the rest. */
+function liftCharts(
+  def: ExerciseDef,
+  sessions: SessionLog[],
+  history: HistoryRow[],
+): { main: LiftChart | null; more: LiftChart[] } {
+  const seconds = (v: number) => formatSeconds(Math.round(v))
+  const byDate = [...history].reverse()
+  const points = (pick: (h: HistoryRow) => number) =>
+    byDate.map((h) => ({ t: Date.parse(h.date), y: pick(h) }))
+  const isTime = def.kind === 'time'
+  const relative = isRelativeLoad(def.equipment) || def.equipment === 'none'
+
+  const top: LiftChart = {
+    title: isTime ? 'Longest set' : 'Top set',
+    sub: isTime ? 'Your best set each session.' : 'Most reps in one set at the working weight.',
+    points: points((h) => h.best),
+    formatY: isTime ? seconds : (v) => `${Math.round(v)} reps`,
+    formatTick: isTime ? seconds : (v) => String(Math.round(v)),
+  }
+  const series = exerciseSeries(def.id, sessions)
+  const work: LiftChart = {
+    title: isTime ? 'Total time' : relative ? 'Total reps' : 'Work per session',
+    sub: isTime || relative ? 'All sets added up.' : 'Weight × reps, all sets. It dips after each step up.',
+    points: series.map((s) => ({ t: Date.parse(s.date), y: s.load })),
+    formatY: isTime ? seconds : relative ? (v) => `${Math.round(v)} reps` : (v) => `${formatCount(v)} kg`,
+    formatTick: isTime ? seconds : formatCount,
+  }
+
+  let main: LiftChart = isTime ? top : work
+  let more: LiftChart[] = isTime ? [work] : [top]
+  const trend = !isTime && def.equipment !== 'none' ? strengthTrend(def.id, sessions) : null
+  if (trend && trend.points.length > 1) {
+    more = [work, top]
+    if (trend.basis === 'load') {
+      const ys = trend.points.map((p) => p.y)
+      main = {
+        title: ys.every((y) => y >= 0)
+          ? 'Added weight'
+          : ys.every((y) => y <= 0)
+            ? 'Help from the machine'
+            : 'From help to added weight',
+        sub: trendLine(def, trend),
+        points: trend.points,
+        formatY: (v) => formatLoad(def.equipment, v),
+        formatTick: (v) => formatLoadShort(def.equipment, v),
+        note: ys.some((y) => y < 0) ? 'Higher on the chart means less help.' : undefined,
+      }
+    } else if (trendOnly(def)) {
+      const first = trend.points.slice(0, 3).map((p) => p.y).sort((a, b) => a - b)
+      const base = trend.from ?? first[Math.floor(first.length / 2)]
+      const pct = (v: number) => {
+        const n = Math.round(v)
+        return `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)}%`
+      }
+      main = {
+        title: 'Strength since you started',
+        sub: trendLine(def, trend),
+        points: trend.points.map((p) => ({ t: p.t, y: (p.y / base - 1) * 100 })),
+        formatY: pct,
+        formatTick: pct,
+        note: 'Shown as change only: a leg press max in kg would be a poor guess.',
+      }
+    } else {
+      main = {
+        title: 'Estimated one-rep max',
+        sub: trendLine(def, trend),
+        points: trend.points,
+        formatY: formatEstimate,
+        formatTick: (v) => String(Math.round(v)),
+        note: 'From each session’s best set. A training guide, not a tested max.',
+      }
+    }
+  }
+  return {
+    main: main.points.length > 1 ? main : null,
+    more: main.points.length > 1 ? more.filter((m) => m.points.length > 1) : [],
+  }
 }
