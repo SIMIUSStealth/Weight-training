@@ -366,7 +366,9 @@ export function LineChart({
   const t0 = points[0].t
   const t1 = points[last].t
 
-  const padL = Math.max(...tickLabels.map((l) => l.length)) * 7.2 + 10
+  // "%" and "+" are wider than digits
+  const labelW = (l: string) => [...l].reduce((w, c) => w + (c === '%' || c === '+' ? 10.5 : 7.2), 0)
+  const padL = Math.max(...tickLabels.map(labelW)) + 10
   const padR = 8
   const padT = 8
   const padB = 22
