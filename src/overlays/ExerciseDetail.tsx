@@ -39,6 +39,8 @@ import {
 import { Calculator, ChevronLeft, ChevronRight, Minus, Plus, Trophy } from '../ui/icons'
 import type { ExerciseLog, SessionLog, SetLog } from '../storage/types'
 
+const HISTORY_PREVIEW = 6
+
 export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
   const sessions = useStore((s) => s.sessions)
   const progress = useStore((s) => s.progress)
@@ -51,6 +53,7 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
 
   const [swapTo, setSwapTo] = useState<ExerciseDef | null>(null)
   const [typing, setTyping] = useState(false)
+  const [allHistory, setAllHistory] = useState(false)
 
   // Shown, coached and swapped as the week runs it: the slot of the first day
   // that has it (Session A's 3 × 8 chest press), else its home slot.
@@ -98,7 +101,7 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
 
   return (
     <div className="overlay">
-      <div className="overlay-head">
+      <div className="overlay-head tall-taps">
         <div className="row" style={{ gap: 10 }}>
           <button className="icon-btn" onClick={closeOverlay} aria-label="back">
             <ChevronLeft size={20} />
@@ -123,7 +126,7 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
 
         {/* current setting + adjust */}
         <div className="card">
-          <div className="row between">
+          <div className="row between wrap">
             <div>
               <div className="tiny muted">
                 {isHold
@@ -327,7 +330,7 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
           <>
             <div className="eyebrow">History</div>
             <div className="card">
-              {history.map((h) => (
+              {(allHistory ? history : history.slice(0, HISTORY_PREVIEW)).map((h) => (
                 <div className="list-row" key={h.id} style={{ alignItems: 'flex-start' }}>
                   <div className="grow">
                     <div className="row between" style={{ alignItems: 'baseline' }}>
@@ -343,7 +346,7 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
                       </span>
                     </div>
                     <div className="row between tiny muted" style={{ marginTop: 1 }}>
-                      <span>{relativeDay(h.date)}</span>
+                      <span>{Date.now() - Date.parse(h.date) < 6 * 86_400_000 && relativeDay(h.date)}</span>
                       <span>
                         {isTime ? `${formatSeconds(h.total)} in all` : `${h.total} reps`}
                         {h.others > 0 ? ` + ${h.others} at other loads` : ''}
@@ -359,7 +362,7 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
                                 ? formatSeconds(x.seconds ?? 0)
                                 : `${x.reps ?? 0}${def.perArm ? '/side' : ''}`}
                               {loaded && x.weightKg != null && x.weightKg !== h.weightKg
-                                ? ` × ${formatLoadShort(def.equipment, x.weightKg)}`
+                                ? ` × ${formatLoad(def.equipment, x.weightKg)}`
                                 : ''}
                             </b>
                             {effort}
@@ -375,6 +378,14 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
                   </div>
                 </div>
               ))}
+              {history.length > HISTORY_PREVIEW && (
+                <button
+                  className="btn btn-ghost btn-block"
+                  onClick={() => setAllHistory(!allHistory)}
+                >
+                  {allHistory ? 'Show fewer' : `Show all ${history.length} sessions`}
+                </button>
+              )}
             </div>
           </>
         )}
@@ -477,7 +488,7 @@ function StatusCard({
   } else if (status) {
     title =
       status.state === 'stuck'
-        ? `Stuck: no progress for ${status.sinceProgress} sessions`
+        ? `Stuck${load ? ` at ${load}` : ''}`
         : STATE_TITLE[status.state]
     sub = `${status.lastTotal} of ${status.goalTotal} reps to the next step`
     progress = status.goalTotal > 0 ? Math.min(1, status.lastTotal / status.goalTotal) : undefined
@@ -497,7 +508,7 @@ function StatusCard({
           <span style={{ width: `${progress * 100}%` }} />
         </div>
       )}
-      {!justLeveledUp && status?.message && (
+      {!justLeveledUp && (status?.state === 'stuck' || status?.state === 'rebuilding') && (
         <div className="small" style={{ marginTop: 10, lineHeight: 1.45 }}>
           {status.message}
         </div>
@@ -562,6 +573,7 @@ interface LiftChart {
 
 /** What the trend says, in words: "Up 14% over 12 weeks." */
 function trendLine(def: ExerciseDef, t: StrengthTrend): string {
+  if (t.verdict === 'early' && t.needed === 0) return 'Not trained lately, so there is no current verdict.'
   if (t.verdict === 'early') {
     return `Too early for a verdict: ${t.needed} more session${t.needed === 1 ? '' : 's'}.`
   }
@@ -610,32 +622,38 @@ function liftCharts(
     more = [work, top]
     if (trend.basis === 'load') {
       const ys = trend.points.map((p) => p.y)
+      const [first, now] = [ys[0], ys[ys.length - 1]]
+      // The verdict looks back 12 weeks at most; the load itself is exact, so
+      // the whole journey can be told as it was.
+      const sinceStart =
+        trend.from != null && trend.from !== first
+          ? ` Since you started: ${formatLoadChange(def, first, now)}.`
+          : ''
       main = {
         title: ys.every((y) => y >= 0)
           ? 'Added weight'
           : ys.every((y) => y <= 0)
             ? 'Help from the machine'
             : 'From help to added weight',
-        sub: trendLine(def, trend),
+        sub: `${trendLine(def, trend)}${sinceStart}`,
         points: trend.points,
         formatY: (v) => formatLoad(def.equipment, v),
-        formatTick: (v) => formatLoadShort(def.equipment, v),
+        formatTick: (v) => formatLoadShort(def.equipment, v).replace('kg', ''),
         note: ys.some((y) => y < 0) ? 'Higher on the chart means less help.' : undefined,
       }
     } else if (trendOnly(def)) {
-      const first = trend.points.slice(0, 3).map((p) => p.y).sort((a, b) => a - b)
-      const base = trend.from ?? first[Math.floor(first.length / 2)]
+      const base = trend.from ?? trend.points[0].y
       const pct = (v: number) => {
         const n = Math.round(v)
         return `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)}%`
       }
       main = {
-        title: 'Strength since you started',
+        title: 'Strength, change in %',
         sub: trendLine(def, trend),
         points: trend.points.map((p) => ({ t: p.t, y: (p.y / base - 1) * 100 })),
         formatY: pct,
         formatTick: pct,
-        note: 'Shown as change only: a leg press max in kg would be a poor guess.',
+        note: `0% is ${trend.from != null ? `where you were ${trend.weeks} weeks earlier` : 'your first session'}. A leg press max in kg would be a poor guess, so only the change is shown.`,
       }
     } else {
       main = {

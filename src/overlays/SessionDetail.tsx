@@ -21,7 +21,7 @@ function setLabel(def: ExerciseDef, log: ExerciseLog, s: SetLog): string {
   const value =
     def.kind === 'time' ? formatSeconds(s.seconds ?? 0) : `${s.reps ?? 0}${def.perArm ? '/side' : ''}`
   return s.weightKg != null && isLoaded(def)
-    ? `${value} × ${formatLoadShort(def.equipment, setKg(log, s))}`
+    ? `${value} × ${formatLoad(def.equipment, setKg(log, s))}`
     : value
 }
 
@@ -95,7 +95,7 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
 
   return (
     <div className="overlay">
-      <div className="overlay-head">
+      <div className="overlay-head tall-taps">
         <div className="row" style={{ gap: 10 }}>
           {draft ? (
             <button className="btn btn-sm" onClick={() => setDraft(null)}>
@@ -136,7 +136,7 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
         </div>
       </div>
 
-      <div className="overlay-body">
+      <div className="overlay-body tall-taps">
         {draft ? (
           <div className="card">
             <div className="field">
@@ -237,7 +237,9 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
                         {formatLoad(def.equipment, e.weightKg)}
                       </button>
                     ) : (
-                      <span style={{ fontWeight: 800 }}>{formatLoad(def.equipment, e.weightKg)}</span>
+                      <span style={{ fontWeight: 800, whiteSpace: 'nowrap' }}>
+                        {formatLoad(def.equipment, e.weightKg)}
+                      </span>
                     ))}
                 </div>
               </div>
@@ -279,7 +281,7 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
                       </div>
                       <button
                         className="icon-btn"
-                        style={{ width: 36, height: 36, color: 'var(--danger)' }}
+                        style={{ color: 'var(--danger)' }}
                         aria-label={`remove set ${j + 1}`}
                         onClick={() => removeSet(ex, j)}
                       >

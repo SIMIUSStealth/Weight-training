@@ -287,7 +287,7 @@ export function niceTicks(lo: number, hi: number, minStep = 1): number[] {
   const mag = 10 ** Math.floor(Math.log10(raw))
   const step = Math.max(
     minStep,
-    [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw - 1e-9) ?? 10 * mag,
+    [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw - 1e-9) ?? 10 * mag,
   )
   const out: number[] = []
   for (let v = Math.floor(lo / step + 1e-9) * step; ; v += step) {
@@ -366,7 +366,7 @@ export function LineChart({
   const t0 = points[0].t
   const t1 = points[last].t
 
-  const padL = Math.max(...tickLabels.map((l) => l.length)) * 6.6 + 10
+  const padL = Math.max(...tickLabels.map((l) => l.length)) * 7.2 + 10
   const padR = 8
   const padT = 8
   const padB = 22
@@ -401,7 +401,7 @@ export function LineChart({
     points.length === 1
       ? `${label}: ${say(points[0])}.`
       : `${label}, ${points.length} sessions: from ${say(points[0])} to ${say(points[last])}. ` +
-        `Lowest ${formatY(Math.min(...ys))}, highest ${formatY(Math.max(...ys))}.`
+        `Best ${formatY(Math.max(...ys))}.`
 
   return (
     <div

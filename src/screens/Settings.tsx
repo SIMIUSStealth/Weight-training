@@ -71,20 +71,17 @@ export function Settings() {
       <div className="eyebrow">Your goal</div>
       <div className="card">
         <div className="row between">
-          <div className="grow">
-            <div style={{ fontWeight: 700 }}>Workouts per week</div>
-            <div className="tiny muted">
-              Sets your streak from this week on. Past weeks keep the goal they had.
-            </div>
-          </div>
-          <div style={{ flexShrink: 0 }}>
-            <Stepper
-              value={consistency(settings, sessions).goal}
-              min={1}
-              max={7}
-              onChange={(goal) => updateSettings({ weeklyGoals: withWeeklyGoal(settings, goal) })}
-            />
-          </div>
+          <div style={{ fontWeight: 700 }}>Workouts per week</div>
+          <Stepper
+            value={consistency(settings, sessions).goal}
+            min={1}
+            max={7}
+            onChange={(goal) => updateSettings({ weeklyGoals: withWeeklyGoal(settings, goal) })}
+          />
+        </div>
+        <div className="tiny muted" style={{ marginTop: 10 }}>
+          Your streak counts the weeks you reach it. A change starts this week; past weeks keep
+          the goal they had.
         </div>
       </div>
 

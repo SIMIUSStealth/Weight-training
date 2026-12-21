@@ -97,30 +97,14 @@ export function Insights({ plan }: { plan: DayPlan[] }) {
   )
 }
 
-/** Trends of the lifts still being trained: done within 8 weeks of the last workout. */
+/** Trends of the loaded lifts still being trained (a dropped one needs nothing). */
 function recentTrends(done: SessionLog[]): StrengthTrend[] {
-  const usage = exerciseUsage(done)
-  const latest = Math.max(0, ...done.map((s) => Date.parse(s.completedAt!)))
-  return [...usage]
-    .filter(([id, u]) => {
-      const def = getExercise(id)
-      return (
-        def.kind === 'reps' &&
-        def.equipment !== 'none' &&
-        latest - Date.parse(u.lastAt) <= 56 * DAY
-      )
-    })
-    .map(([id]) => strengthTrend(id, done))
+  return [...exerciseUsage(done).keys()]
+    .map((id) => strengthTrend(id, done))
+    .filter((t) => t.verdict !== 'early' || t.needed > 0)
 }
 
 // ---------- needs attention ----------
-
-const ADVICE: Record<NonNullable<LiftStatus['advice']>, string> = {
-  'push-harder': 'You had reps to spare. Take the last set closer to failure.',
-  'ease-off': 'You are already near failure. Try a lighter week, then build back up.',
-  'log-effort': 'Log how many reps you had left, so the advice can be specific.',
-  'change-it': 'Try a similar exercise or a different rep range for 6 to 8 weeks.',
-}
 
 function NeedsAttention({ stuck, judging }: { stuck: LiftStatus[]; judging: boolean }) {
   const openOverlay = useStore((s) => s.openOverlay)
@@ -143,11 +127,7 @@ function NeedsAttention({ stuck, judging }: { stuck: LiftStatus[]; judging: bool
             >
               <span className="grow">
                 <span className="t">{getExercise(s.exerciseId).name}</span>
-                <span className="s strong">
-                  No progress for {plural(s.sinceProgress, 'session')} ·{' '}
-                  {plural(Math.max(1, Math.round(s.daysSinceProgress / 7)), 'week')}
-                </span>
-                <span className="s">{s.message ?? (s.advice ? ADVICE[s.advice] : '')}</span>
+                <span className="s">{s.message}</span>
               </span>
               <ChevronRight size={18} />
             </button>
@@ -170,15 +150,12 @@ function changeLabel(t: StrengthTrend): string {
   return signed((t.to ?? 0) - (t.from ?? 0), ' kg')
 }
 
-function trendFacts(t: StrengthTrend): string {
+/** What it went from and to: "22 → 36 kg est. max", "14 → 4 kg assist". */
+function fromTo(t: StrengthTrend): string {
   const def = getExercise(t.exerciseId)
-  const over = t.weeks ? `${plural(t.weeks, 'week')}` : ''
-  let what = ''
-  if (t.from != null && t.to != null) {
-    if (t.basis === 'load') what = formatLoadChange(def, t.from, t.to)
-    else if (!trendOnly(def)) what = `${Math.round(t.from)} → ${formatEstimate(t.to)} est. max`
-  }
-  return [what, over].filter(Boolean).join(' · ')
+  if (t.from == null || t.to == null) return ''
+  if (t.basis === 'load') return formatLoadChange(def, t.from, t.to)
+  return trendOnly(def) ? 'Est. max, change only' : `${Math.round(t.from)} → ${formatEstimate(t.to)} est. max`
 }
 
 function Stronger({ trends }: { trends: StrengthTrend[] }) {
@@ -203,8 +180,10 @@ function Stronger({ trends }: { trends: StrengthTrend[] }) {
     <>
       <Question title="Am I getting stronger?">
         {judged.length
-          ? `${tally}. Your first three sessions of each lift against your last three.`
-          : 'Too early to say. A lift needs about six sessions before a change means anything.'}
+          ? `${tally}. Your last three sessions of each lift against three from up to 12 weeks earlier.`
+          : trends.length
+            ? 'Too early to say. A lift needs six sessions before a change means anything.'
+            : 'No lift with a weight has been trained in the last 8 weeks.'}
       </Question>
       {trends.length > 0 && (
         <div className="card rows">
@@ -215,12 +194,12 @@ function Stronger({ trends }: { trends: StrengthTrend[] }) {
               <button
                 key={t.exerciseId}
                 className="link-row"
-                aria-label={`${def.name}: ${word}, ${changeLabel(t)}. ${trendFacts(t)}`}
+                aria-label={`${def.name}: ${word}, ${changeLabel(t)} in ${plural(t.weeks ?? 0, 'week')}. ${fromTo(t)}`}
                 onClick={() => openOverlay({ name: 'exercise', exerciseId: t.exerciseId })}
               >
                 <span className="grow">
                   <span className="t">{def.name}</span>
-                  <span className="s">{trendFacts(t)}</span>
+                  <span className="s">{fromTo(t)}</span>
                 </span>
                 <span className="spark">
                   <Sparkline points={t.points} width={56} height={30} />
@@ -228,9 +207,9 @@ function Stronger({ trends }: { trends: StrengthTrend[] }) {
                 <span className={`verdict ${t.verdict}`}>
                   <b>
                     {t.verdict !== 'steady' && <ArrowUp size={14} />}
-                    {word}
+                    {t.verdict === 'steady' ? word : changeLabel(t)}
                   </b>
-                  <span>{changeLabel(t)}</span>
+                  <span>{plural(t.weeks ?? 0, 'week')}</span>
                 </span>
               </button>
             )
@@ -298,15 +277,17 @@ function EnoughWork({ report }: { report: MuscleWorkReport }) {
     () => weeklyVolume(sessions).reduce((n, v) => n + v.sets, 0),
     [sessions],
   )
+  // Two full weeks make an average; until then, show what there is, unjudged.
   const early = report.weeks < 2
+  const running = report.weeks === 0
   const rows = report.muscles.filter((m) => m.avgSets > 0 || m.planned > 0 || m.thisWeek > 0)
-  const value = (m: MuscleWork) => (early ? m.thisWeek : m.avgSets)
+  const value = (m: MuscleWork) => (running ? m.thisWeek : m.avgSets)
   const top = Math.max(24, ...rows.map(value))
   const low = rows.filter((m) => m.level === 'low').map((m) => m.muscle)
   const at = (sets: number) => `${Math.min(100, (sets / top) * 100)}%`
 
   const answer = early
-    ? 'This shows your weekly average after two full weeks. Until then, here is this week against your plan.'
+    ? `Too early to say: it takes two full weeks. Here is your ${running ? 'week so far' : 'first week'} against the plan.`
     : low.length === 0
       ? `Yes: every muscle gets at least about 4 sets a week.`
       : `${rows.length - low.length} of ${rows.length} do. Below about 4 sets a week: ${low.join(', ')}.`
@@ -318,7 +299,11 @@ function EnoughWork({ report }: { report: MuscleWorkReport }) {
       <div className="card">
         <div className="row between small muted" style={{ marginBottom: 12 }}>
           <span>
-            {early ? 'Sets this week' : `Sets a week, last ${report.weeks} full weeks`}
+            {running
+              ? 'Sets this week'
+              : early
+                ? 'Sets in your first week'
+                : `Sets a week, last ${report.weeks} full weeks`}
           </span>
         </div>
         <div className="vol-scale" aria-hidden="true">
@@ -335,7 +320,7 @@ function EnoughWork({ report }: { report: MuscleWorkReport }) {
               <button
                 aria-expanded={isOpen}
                 aria-label={`${m.muscle}: ${formatDecimal(value(m))} sets ${
-                  early ? 'so far this week' : 'a week'
+                  running ? 'so far this week' : 'a week'
                 }, ${formatDecimal(m.planned)} planned. ${early ? '' : LEVEL_TEXT[m.level]}`}
                 onClick={() => setOpen(isOpen ? null : m.muscle)}
               >
@@ -379,7 +364,7 @@ function EnoughWork({ report }: { report: MuscleWorkReport }) {
         })}
         <p className="fine" style={{ margin: '14px 0 0' }}>
           Helper muscles count half. About 4 a week is enough to grow; 10–20 usually grows more.
-          {!early && ` This week so far: ${plural(thisWeek, 'set')} in all.`}
+          {!running && ` This week so far: ${plural(thisWeek, 'set')} in all.`}
         </p>
       </div>
     </>
@@ -402,7 +387,7 @@ function ShowingUp({ done }: { done: SessionLog[] }) {
     <>
       <Question title="Am I showing up?">
         {full > 0
-          ? `${formatDecimal(c.average)} workouts a week on average. ${c.thisWeek} of ${c.goal} done this week.`
+          ? `${formatDecimal(c.average)} ${c.average === 1 ? 'workout' : 'workouts'} a week on average. ${c.thisWeek} of ${c.goal} done this week.`
           : `${c.thisWeek} of ${c.goal} done this week. Your average starts after the first full week.`}
       </Question>
       <div className="card">
@@ -465,7 +450,8 @@ function Extras({ done }: { done: SessionLog[] }) {
               columns={volume.map((w, i) => ({
                 label: i === volume.length - 1 ? 'this week' : shortDate(w.weekStart),
                 value: w.volumeKg,
-                highlight: i === volume.length - 1,
+                // The current week once it has something in it, else the last full one.
+                highlight: i === volume.length - (volume[volume.length - 1].volumeKg > 0 ? 1 : 2),
               }))}
               formatValue={(v) => `${formatTotal(v)} kg`}
             />

@@ -1336,6 +1336,9 @@ a {
 .card.rows > :first-child {
   border-top: 0;
 }
+.line-chart ~ .disclose {
+  margin-top: 12px;
+}
 .link-row > svg,
 .disclose > svg {
   flex-shrink: 0;
@@ -1367,8 +1370,9 @@ a {
 }
 .verdict {
   flex-shrink: 0;
-  width: 58px;
+  min-width: 64px;
   text-align: right;
+  white-space: nowrap;
   line-height: 1.3;
 }
 .verdict b {
@@ -1594,4 +1598,15 @@ a {
   content: '';
   position: absolute;
   inset: -5px;
+}
+.tall-taps .recap .label {
+  color: var(--muted);
+}
+@media (max-width: 350px) {
+  .tall-taps .recap .label {
+    letter-spacing: 0;
+  }
+}
+.overlay-body > .coach + .card {
+  margin-top: 12px;
 }

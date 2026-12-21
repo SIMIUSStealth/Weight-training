@@ -1,16 +1,16 @@
 // How the analytics screens write numbers, so a total, a load and an estimate
 // each read the same way everywhere: decimals with a comma (as on the plates),
-// thousands with a thin space — never a comma that means both.
+// thousands with a space — never a comma that means both.
 
 import type { ExerciseDef } from '../program/exercises'
 import { formatKg, formatLoad, isRelativeLoad } from '../program/ladder'
 import type { PRRecord, SessionLog } from '../storage/types'
 
-const THIN = '\u202f' // narrow no-break space
+const GAP = '\u00a0' // a space that never breaks the number over two lines
 
 /** "1 284" — a plain count or total, whole numbers. */
 export function formatCount(n: number): string {
-  return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, THIN)
+  return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, GAP)
 }
 
 /** One decimal at most, comma: "7,5", "12". */

@@ -104,7 +104,7 @@ export function Today() {
           <span className="row" style={{ gap: 7 }}>
             <Flame size={18} style={{ color: streak > 0 ? 'var(--accent-ink)' : 'var(--faint)' }} />
             <span style={{ fontWeight: 800 }}>
-              {streak > 0 ? `${streak}-week streak` : 'Reach your goal to start a streak'}
+              {streak > 0 ? `${streak}-week streak` : `Hit ${goal} to start a streak`}
             </span>
           </span>
           <span className="small muted" style={{ fontWeight: 700, flexShrink: 0 }}>
