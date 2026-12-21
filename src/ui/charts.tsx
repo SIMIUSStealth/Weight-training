@@ -10,6 +10,9 @@ export interface TimePoint {
   y: number
 }
 
+/** Bad data can't be drawn, and must not take the screen down with it. */
+const drawable = (p: TimePoint) => Number.isFinite(p.y) && !Number.isNaN(new Date(p.t).getTime())
+
 /** The rendered width of an element, kept up to date. */
 function useWidth(initial: number): [RefObject<HTMLDivElement>, number] {
   const ref = useRef<HTMLDivElement>(null)
@@ -31,7 +34,7 @@ function useWidth(initial: number): [RefObject<HTMLDivElement>, number] {
  * date, so a holiday shows as one. Decorative — the number beside it speaks.
  */
 export function Sparkline({
-  points,
+  points: all,
   color = 'var(--accent-ink)',
   width = 110,
   height = 36,
@@ -41,6 +44,7 @@ export function Sparkline({
   width?: number
   height?: number
 }) {
+  const points = all.filter(drawable)
   if (points.length === 0) return null
   const pad = 5
   const ys = points.map((p) => p.y)
@@ -278,6 +282,7 @@ export function WeekBars({ weeks, height = 124 }: { weeks: GoalWeek[]; height?: 
 
 /** Clean tick values covering lo…hi: whole-number-ish steps, 2–4 intervals. */
 export function niceTicks(lo: number, hi: number, minStep = 1): number[] {
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || !(minStep > 0)) return []
   if (hi - lo < minStep) {
     const mid = (hi + lo) / 2
     lo = mid - minStep
@@ -290,7 +295,10 @@ export function niceTicks(lo: number, hi: number, minStep = 1): number[] {
     [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw - 1e-9) ?? 10 * mag,
   )
   const out: number[] = []
-  for (let v = Math.floor(lo / step + 1e-9) * step; ; v += step) {
+  const from = Math.floor(lo / step + 1e-9)
+  // Never more than a few: the limit is for numbers too big to add a step to.
+  for (let i = 0; i < 10; i++) {
+    const v = (from + i) * step
     out.push(Math.round(v * 1000) / 1000)
     if (v >= hi - 1e-9) break
   }
@@ -300,7 +308,8 @@ export function niceTicks(lo: number, hi: number, minStep = 1): number[] {
 const DAY = 86_400_000
 
 /** Labels along the time axis: month starts on a long span, else both ends. */
-function timeTicks(t0: number, t1: number): { t: number; label: string }[] {
+export function timeTicks(t0: number, t1: number): { t: number; label: string }[] {
+  if (!drawable({ t: t0, y: 0 }) || !drawable({ t: t1, y: 0 })) return []
   if (t1 - t0 < 62 * DAY) {
     return t1 - t0 < DAY
       ? [{ t: t0, label: shortDate(t0) }]
@@ -310,10 +319,10 @@ function timeTicks(t0: number, t1: number): { t: number; label: string }[] {
   const d = new Date(t0)
   d.setHours(0, 0, 0, 0)
   d.setDate(1)
-  for (;;) {
-    d.setMonth(d.getMonth() + 1)
-    if (d.getTime() > t1) break
+  d.setMonth(d.getMonth() + 1)
+  while (d.getTime() <= t1) {
     months.push(new Date(d))
+    d.setMonth(d.getMonth() + 1)
   }
   const every = Math.ceil(months.length / 5)
   return months
@@ -333,7 +342,7 @@ function timeTicks(t0: number, t1: number): { t: number; label: string }[] {
  * line is never filled down to a baseline that isn't zero.
  */
 export function LineChart({
-  points,
+  points: all,
   label,
   color = 'var(--accent-ink)',
   height = 170,
@@ -355,6 +364,7 @@ export function LineChart({
 }) {
   const [ref, W] = useWidth(320)
   const [picked, setPicked] = useState<number | null>(null)
+  const points = all.filter(drawable)
   if (points.length === 0) return <div className="center-empty small">No data yet.</div>
 
   const ys = points.map((p) => p.y)
