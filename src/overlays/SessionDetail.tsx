@@ -9,8 +9,9 @@ import { formatLoad, formatLoadShort } from '../program/ladder'
 import { sessionTitle } from '../program/plan'
 import { MAX_SETS, isLoaded } from '../program/progression'
 import { loadChanges, reviseSession, tidySession } from '../program/revise'
-import { formatSeconds } from '../program/analytics'
+import { formatDay, formatSeconds } from '../program/analytics'
 import { sessionVolumeKg, setKg } from '../program/sets'
+import { trainedAt } from '../program/weeks'
 import { useStore } from '../store/useStore'
 import { Modal, Stepper, WeightPad, muscleColor } from '../ui/components'
 import { effortLabel, formatDecimal, formatTotal } from '../ui/format'
@@ -58,7 +59,7 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
   }
 
   const shown = draft ?? session
-  const when = new Date(shown.completedAt ?? shown.startedAt)
+  const when = trainedAt(shown)
   const setsDone = shown.exercises.reduce((n, e) => n + e.sets.filter((s) => s.done).length, 0)
   const duration = sessionDurationMin(shown)
   const volume = sessionVolumeKg(shown)
@@ -136,7 +137,7 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
               {draft ? 'Edit session' : sessionTitle(session)}
             </div>
             <div className="tiny muted">
-              {when.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
+              {formatDay(when, { weekday: 'long', day: 'numeric', month: 'long' })}
             </div>
           </div>
           {draft ? (

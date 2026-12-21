@@ -79,6 +79,40 @@ describe('a month of history', () => {
   })
 })
 
+describe('a workout that runs past midnight', () => {
+  // Trained on the last evening of November, finished on 1 December.
+  const late = sess('late', local(2026, 11, 1, 0, 20))
+
+  it('belongs to the month and day it was started', () => {
+    expect(monthSessions([late], 2026, 10).map((s) => s.id)).toEqual(['late'])
+    expect([...monthRecap([late], 2026, 10).days.keys()]).toEqual([30])
+    expect(monthSessions([late], 2026, 11)).toEqual([])
+  })
+
+  it('moves by the day it was started, both ways', () => {
+    expect(moveSessionToDay(late, '2026-11-30')).toBe(late)
+    const moved = moveSessionToDay(late, '2026-11-16')
+    expect(localDateKey(new Date(moved.startedAt))).toBe('2026-11-16')
+    expect(localDateKey(new Date(moved.completedAt!))).toBe('2026-11-17')
+    expect(sessionDurationMin(moved)).toBe(50)
+  })
+})
+
+describe('a split over the end of a month', () => {
+  const parts = [
+    sess('one', local(2026, 10, 30), { groupId: 'g', part: 1 }),
+    sess('two', local(2026, 11, 1), { groupId: 'g', part: 2 }),
+  ]
+
+  it('is one workout, in the month it was started; each sitting keeps its day', () => {
+    expect(monthRecap(parts, 2026, 10).workouts).toBe(1)
+    const dec = monthRecap(parts, 2026, 11)
+    expect(dec.workouts).toBe(0)
+    expect([...dec.days.keys()]).toEqual([1])
+    expect(dec.sets).toBe(2)
+  })
+})
+
 describe('calendarWeeks', () => {
   it('lays a month out Monday-first with padding', () => {
     // November 2026 starts on a Sunday and has 30 days.

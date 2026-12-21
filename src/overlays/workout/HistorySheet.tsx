@@ -1,7 +1,7 @@
 // A lift's last few sessions, opened from its name mid-workout.
 
 import { useMemo } from 'react'
-import { formatSeconds } from '../../program/analytics'
+import { formatDay, formatSeconds } from '../../program/analytics'
 import type { ExerciseDef } from '../../program/exercises'
 import { formatLoad, formatLoadShort } from '../../program/ladder'
 import { recentSessions } from '../../program/prefill'
@@ -9,7 +9,7 @@ import { useStore } from '../../store/useStore'
 import { Modal } from '../../ui/components'
 
 const day = (iso: string) =>
-  new Date(iso).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+  formatDay(iso, { weekday: 'short', day: 'numeric', month: 'short' })
 
 /** Reps in reserve as the chips say it. */
 const effort = (rir: number | undefined) =>

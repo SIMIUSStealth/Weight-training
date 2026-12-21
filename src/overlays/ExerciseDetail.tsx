@@ -14,6 +14,7 @@ import { getGuide } from '../program/guides'
 import { liftStatus, strengthTrend, type LiftStatus, type StrengthTrend } from '../program/metrics'
 import { collectBests } from '../program/records'
 import { setKg } from '../program/sets'
+import { trainedAt } from '../program/weeks'
 import {
   formatKg,
   formatLoad,
@@ -25,7 +26,7 @@ import {
   prevRung,
   incrementsFor,
 } from '../program/ladder'
-import { exerciseSeries, exerciseUsage, formatSeconds, relativeDay } from '../program/analytics'
+import { exerciseSeries, exerciseUsage, formatDay, formatSeconds, relativeDay } from '../program/analytics'
 import { useStore } from '../store/useStore'
 import { LineChart, type TimePoint } from '../ui/charts'
 import { Coach, GuideLink, Modal, MuscleChip, WeightPad } from '../ui/components'
@@ -339,11 +340,7 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
                   <div className="grow">
                     <div className="row between" style={{ alignItems: 'baseline' }}>
                       <span style={{ fontWeight: 700 }}>
-                        {new Date(h.date).toLocaleDateString(undefined, {
-                          weekday: 'short',
-                          day: 'numeric',
-                          month: 'short',
-                        })}
+                        {formatDay(h.date, { weekday: 'short', day: 'numeric', month: 'short' })}
                       </span>
                       <span style={{ fontWeight: 800 }}>
                         {isHold ? formatSeconds(h.best) : formatLoad(def.equipment, h.weightKg)}
@@ -526,7 +523,7 @@ function StatusCard({
 
 interface HistoryRow {
   id: string
-  /** ISO date-time of the session. */
+  /** ISO date-time the session was started. */
   date: string
   /** The working load; sets at another load carry their own. */
   weightKg: number
@@ -552,7 +549,7 @@ function liftHistory(exerciseId: string, sessions: SessionLog[]): HistoryRow[] {
     const total = working.reduce((a, b) => a + b, 0)
     rows.push({
       id: s.id,
-      date: s.completedAt,
+      date: trainedAt(s).toISOString(),
       weightKg: log.weightKg,
       sets,
       best: Math.max(0, ...working),

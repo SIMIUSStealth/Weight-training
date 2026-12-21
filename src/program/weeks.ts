@@ -36,7 +36,10 @@ export function groupKey(s: SessionLog): string {
   return s.groupId ?? s.id
 }
 
-/** When a session was trained: its start, so one ending past midnight keeps its day. */
+/**
+ * When a session was trained: its start, so one ending past midnight keeps its
+ * day. Every screen that dates a session goes by this, never by `completedAt`.
+ */
 export function trainedAt(s: SessionLog): Date {
   const start = Date.parse(s.startedAt)
   return new Date(Number.isNaN(start) ? Date.parse(s.completedAt ?? '') : start)
@@ -56,6 +59,13 @@ export function workoutDates(sessions: SessionLog[]): Map<string, Date> {
     if (!seen || at < seen) out.set(key, at)
   }
   return out
+}
+
+/** Monday of the week the first finished workout counts in; null before there is one. */
+export function firstWeek(sessions: SessionLog[]): Date | null {
+  let first: Date | null = null
+  for (const at of workoutDates(sessions).values()) if (!first || at < first) first = at
+  return first && startOfWeek(first)
 }
 
 /** Finished workouts per week, keyed by the Monday's localDateKey. */

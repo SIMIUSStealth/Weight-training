@@ -14,6 +14,7 @@ import {
 } from '../program/metrics'
 import { planExercises } from '../program/plan'
 import { recordCount } from '../program/records'
+import { firstWeek } from '../program/weeks'
 import { useStore } from '../store/useStore'
 import { BarChart, Sparkline, WeekBars } from '../ui/charts'
 import { Coach, Segmented, muscleColor } from '../ui/components'
@@ -30,7 +31,6 @@ import {
 import { ArrowUp, ChevronRight, Trophy } from '../ui/icons'
 import type { DayPlan, SessionLog } from '../storage/types'
 
-const DAY = 86_400_000
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 /** A section named by the question it answers. */
@@ -393,11 +393,11 @@ function EnoughWork({ report }: { report: MuscleWorkReport }) {
 function ShowingUp({ done }: { done: SessionLog[] }) {
   const settings = useStore((s) => s.settings)
   const c = useMemo(() => consistency(settings, done), [settings, done])
-  const first = Math.min(...done.map((s) => Date.parse(s.completedAt!)))
+  const first = firstWeek(done)
   const weeks = c.weeks.map((w) => ({
     ...w,
     // The whole week lies before the first workout there ever was.
-    before: Date.parse(w.weekStart) + 7 * DAY <= first,
+    before: !!first && Date.parse(w.weekStart) < first.getTime(),
   }))
   const full = weeks.filter((w) => !w.before && !w.current).length
   return (

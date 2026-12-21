@@ -281,7 +281,7 @@ describe('strengthTrend', () => {
     ])
     const t = trend([s, bench(8, 60, 5)])
     expect(t.points.map((p) => +p.y.toFixed(2))).toEqual([70, 77])
-    expect(t.points[1].t).toBe(Date.parse(s.completedAt!))
+    expect(t.points[1].t).toBe(Date.parse(s.startedAt)) // the day it was trained
     expect(t).toMatchObject({ basis: 'e1rm', verdict: 'early', needed: 4 })
     expect(t.pct).toBeUndefined()
   })

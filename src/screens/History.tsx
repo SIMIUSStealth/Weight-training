@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { formatDay } from '../program/analytics'
 import { getExercise } from '../program/exercises'
 import {
   calendarWeeks,
@@ -8,6 +9,7 @@ import {
 } from '../program/history'
 import { sessionTitle } from '../program/plan'
 import { sessionVolumeKg } from '../program/sets'
+import { trainedAt } from '../program/weeks'
 import { useStore } from '../store/useStore'
 import { Sparkline } from '../ui/charts'
 import { recordCount } from '../program/records'
@@ -198,12 +200,7 @@ export function History() {
                 </div>
               </div>
               <div className="tiny muted" style={{ marginTop: 3 }}>
-                {new Date(s.completedAt!).toLocaleDateString(undefined, {
-                  weekday: 'short',
-                  day: 'numeric',
-                  month: 'short',
-                })}{' '}
-                · {sessionFacts(s)}
+                {formatDay(trainedAt(s), { weekday: 'short', day: 'numeric', month: 'short' })} · {sessionFacts(s)}
               </div>
               <div className="tiny muted clip-line" style={{ marginTop: 6 }}>
                 {names.join(' · ')}
