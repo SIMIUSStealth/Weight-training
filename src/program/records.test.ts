@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { collectBests, detectPRs, epley1RM, restampPRs } from './records'
+import { collectBests, detectPRs, epley1RM, recordCount, restampPRs } from './records'
 import type { SessionLog, SetLog } from '../storage/types'
 
 const reps = (...rs: number[]): SetLog[] => rs.map((r) => ({ reps: r, done: true }))
@@ -25,6 +25,11 @@ describe('epley1RM', () => {
     expect(epley1RM(10, 10)).toBeCloseTo(13.33, 2)
     expect(epley1RM(0, 10)).toBe(0)
     expect(epley1RM(10, 0)).toBe(0)
+  })
+
+  it('takes a single at its own weight', () => {
+    expect(epley1RM(100, 1)).toBe(100)
+    expect(epley1RM(100, 2)).toBeGreaterThan(100)
   })
 })
 
@@ -52,17 +57,58 @@ describe('detectPRs', () => {
     expect(detectPRs(first, prior)).toEqual([]) // no biceps history at all
   })
 
-  it('detects a rep PR at the same weight', () => {
+  it('gives one record, not two, for one better set', () => {
+    // 11 @ 8 kg is the most reps there AND the best estimate: the estimate says it.
     const next = sess('n', '2026-01-03T10:00:00Z', 'floor-press', 8, reps(11, 9, 9))
-    const prs = detectPRs(next, prior)
-    expect(prs).toContainEqual({
-      exerciseId: 'floor-press',
-      kind: 'reps',
-      weightKg: 8,
-      value: 11,
-    })
-    // 11 @ 8kg ≈ 10.93 beats prior best 10 @ 8kg ≈ 10.67 → also a 1RM PR
-    expect(prs.some((p) => p.kind === 'onerm')).toBe(true)
+    expect(detectPRs(next, prior)).toEqual([
+      { exerciseId: 'floor-press', kind: 'onerm', weightKg: 8, reps: 11, value: epley1RM(8, 11) },
+    ])
+  })
+
+  it('gives a rep record when the estimate stands', () => {
+    const history = [
+      sess('a', '2026-01-01T10:00:00Z', 'bench-press', 60, reps(8)),
+      sess('b', '2026-01-03T10:00:00Z', 'bench-press', 80, reps(5)),
+    ]
+    const next = sess('n', '2026-01-05T10:00:00Z', 'bench-press', 60, reps(9, 9))
+    expect(detectPRs(next, history)).toEqual([
+      { exerciseId: 'bench-press', kind: 'reps', weightKg: 60, value: 9 },
+    ])
+  })
+
+  it('gives no rep record for what a heavier set already did', () => {
+    const history = [
+      sess('a', '2026-01-01T10:00:00Z', 'bench-press', 60, reps(8)),
+      sess('b', '2026-01-03T10:00:00Z', 'bench-press', 80, reps(10)),
+    ]
+    const at = (n: number, top = 8) =>
+      detectPRs(
+        sess('n', '2026-01-05T10:00:00Z', 'bench-press', 80, [
+          { reps: top, done: true },
+          { reps: n, done: true, weightKg: 60 },
+        ]),
+        history,
+      )
+    expect(at(9)).toEqual([])
+    expect(at(10)).toEqual([])
+    expect(at(11)).toEqual([{ exerciseId: 'bench-press', kind: 'reps', weightKg: 60, value: 11 }])
+  })
+
+  it('gives no rep record for the first time at a load', () => {
+    const history = [sess('a', '2026-01-01T10:00:00Z', 'bench-press', 60, reps(10))]
+    expect(detectPRs(sess('n', '2026-01-03T10:00:00Z', 'bench-press', 50, reps(12)), history)).toEqual([])
+  })
+
+  it('gives one record per lift even when it is logged twice', () => {
+    const history = [sess('a', '2026-01-01T10:00:00Z', 'bench-press', 60, reps(8))]
+    const next: SessionLog = {
+      ...sess('n', '2026-01-03T10:00:00Z', 'bench-press', 60, reps(9)),
+      exercises: [
+        { exerciseId: 'bench-press', weightKg: 60, sets: reps(9) },
+        { exerciseId: 'bench-press', weightKg: 70, sets: reps(8) },
+      ],
+    }
+    expect(detectPRs(next, history)).toMatchObject([{ kind: 'onerm', weightKg: 70 }])
   })
 
   it('detects a 1RM PR after moving up a rung, without a bogus rep PR', () => {
@@ -89,10 +135,10 @@ describe('detectPRs', () => {
   it('a split Part B is measured against Part A too', () => {
     const partA = sess('a', '2026-01-03T10:00:00Z', 'floor-press', 8, reps(11, 10, 10))
     const partB = sess('b', '2026-01-03T20:00:00Z', 'floor-press', 8, reps(12, 10, 10))
-    expect(detectPRs(partB, [...prior, partA]).find((p) => p.kind === 'reps')?.value).toBe(12)
+    expect(detectPRs(partB, [...prior, partA]).find((p) => p.kind === 'onerm')?.reps).toBe(12)
     // and Part B merely matching Part A is not a PR
     const partB2 = sess('b2', '2026-01-03T20:00:00Z', 'floor-press', 8, reps(11, 10, 10))
-    expect(detectPRs(partB2, [...prior, partA]).filter((p) => p.kind === 'reps')).toEqual([])
+    expect(detectPRs(partB2, [...prior, partA])).toEqual([])
   })
 })
 
@@ -115,6 +161,21 @@ describe('bodyweight-relative lifts', () => {
     expect(prs.map((p) => p.kind)).toEqual(['reps'])
     expect(prs[0].value).toBe(7)
   })
+
+  it('awards less assistance, or more on the belt', () => {
+    const assisted = [history[0]] // −10 kg × 8
+    const less = sess('c', '2026-01-05T10:00:00Z', 'pull-up', -8, reps(6, 5, 5))
+    expect(detectPRs(less, assisted)).toEqual([
+      { exerciseId: 'pull-up', kind: 'reps', weightKg: -8, value: 6 },
+    ])
+    const belt = sess('c', '2026-01-05T10:00:00Z', 'pull-up', 5, reps(3))
+    expect(detectPRs(belt, history)).toMatchObject([{ weightKg: 5, value: 3 }])
+    // More help than before, at a load never used: nothing.
+    const more = sess('c', '2026-01-05T10:00:00Z', 'pull-up', -14, reps(12))
+    expect(detectPRs(more, history)).toEqual([])
+    // And a first session is a baseline here too.
+    expect(detectPRs(less, [])).toEqual([])
+  })
 })
 
 describe('records with per-set loads', () => {
@@ -135,16 +196,28 @@ describe('records with per-set loads', () => {
     expect(bests.topSet).toEqual({ weightKg: 50, reps: 5 })
   })
 
-  it('a rep record at a back-off load counts at that load', () => {
+  it('the estimate outranks a rep record at a back-off load', () => {
     const backoff = sess('s2', '2026-01-03T10:00:00Z', 'bench-press', 45, [
       { reps: 6, done: true },
       { reps: 10, done: true, weightKg: 40 },
     ])
     expect(detectPRs(backoff, [base])).toEqual([
-      { exerciseId: 'bench-press', kind: 'reps', weightKg: 40, value: 10 },
-      // …and the heavier 45 × 6 is the better strength estimate of the two.
+      // Both 45 × 6 and 40 × 10 are bests; the better estimate of the two is kept.
       { exerciseId: 'bench-press', kind: 'onerm', weightKg: 45, reps: 6, value: epley1RM(45, 6) },
     ])
+  })
+})
+
+describe('recordCount', () => {
+  it('counts sessions stamped under the old rules once per lift', () => {
+    const s = sess('a', '2026-01-01T10:00:00Z', 'bench-press', 40, reps(8))
+    expect(recordCount(s)).toBe(0)
+    s.prs = [
+      { exerciseId: 'bench-press', kind: 'reps', weightKg: 40, value: 8 },
+      { exerciseId: 'bench-press', kind: 'onerm', weightKg: 40, reps: 8, value: 50 },
+      { exerciseId: 'dip', kind: 'reps', weightKg: 0, value: 8 },
+    ]
+    expect(recordCount(s)).toBe(2)
   })
 })
 
@@ -155,7 +228,7 @@ describe('restampPRs', () => {
       ...sess('b', '2026-01-03T10:00:00Z', 'bench-press', 40, reps(10, 9, 8)),
       prs: detectPRs(sess('b', '2026-01-03T10:00:00Z', 'bench-press', 40, reps(10, 9, 8)), [a]),
     }
-    expect(b.prs).toHaveLength(2)
+    expect(b.prs).toHaveLength(1)
     expect(restampPRs([a, b])).toEqual([]) // already right
     // The first session is corrected to 11 reps: the second no longer beat it.
     const fixed = sess('a', '2026-01-01T10:00:00Z', 'bench-press', 40, reps(11, 8, 8))

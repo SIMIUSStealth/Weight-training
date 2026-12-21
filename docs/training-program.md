@@ -225,8 +225,8 @@ Special cases:
 - **Plank** (in the KB circuit): hold the target on all three rounds → +10 s.
 - **Kettlebell circuit moves**: complete all three 30 s rounds → next bell; the
   time stays 30 s.
-- **Stall** (no new best at a load for 3 sessions): check recovery first, then
-  bridge — push 2–3 reps past the top before the jump — or swap the variation.
+- **Stuck lift**: see section 8. The app says what to try, going by the effort
+  you logged.
 - **Starting loads** self-correct: smash past the top on day one → it climbs
   quickly; can't reach the bottom → drop a rung.
 
@@ -238,7 +238,8 @@ Special cases:
   ~90 s rest between sets.
 - Optional pieces (Pair 2, the Pair 3 push, isolations, leg-day extras) are the
   first to drop on a short day — finish early and the session still counts.
-- Log every set (and, optionally, reps in reserve). "Beat last time" is the goal.
+- Log every set (and, optionally, reps in reserve — it decides the advice for a
+  stuck lift). "Beat last time" is the goal.
 - Reassess every 8–12 weeks or when a lift stalls for good: swap the variation,
   shift the rep range, or add a set.
 
@@ -248,3 +249,53 @@ Special cases:
   the bench.
 - Discomfort is fine; sharp or joint-centred pain is not — stop that exercise.
 - When in doubt, go lighter and add a rep.
+
+---
+
+## 8. What the app measures
+
+Four questions, each with one rule used everywhere in the app (`src/program/metrics.ts`).
+Weeks run Monday to Sunday in local time. A workout counts once, in the week it was
+started, even if it was split over two sittings or ended after midnight.
+
+**Is this lift moving?** Progress is a heavier load, or more *total* reps over the
+scheme's sets at the working load (10/8/8 beats 9/7/7; drop sets don't count).
+
+- **Stuck**: 5 or more sessions at the load, no new best total in the last 4, and at
+  least 21 days since that best. Three sessions is too few: a rep up or down is
+  normal day-to-day variation.
+- **What to do**, from the reps in reserve logged in the last 3 sessions (3 or more
+  rated sets): mostly 2+ left → go closer to failure; mostly 0–1 → take a lighter
+  week; not enough ratings → log your effort. After 8 sessions without progress →
+  change the exercise or the rep range.
+- **After a break** of 14+ days without training (or 28+ without that lift), the next
+  two sessions are for rebuilding and are not judged.
+
+**Am I getting stronger?** Each session's best estimated 1RM (Epley, sets of 1–12
+reps; a single is its own 1RM). The median of the last 3 sessions is compared with the
+median of 3 sessions about 12 weeks earlier, so it takes 6 sessions. Under 5% either
+way is "steady". Assisted and belt lifts compare the load itself.
+
+**Is each muscle getting enough work?** Completed sets per week, averaged over the last
+4 complete weeks: 1 for the muscle an exercise is for, ½ for a clear helper (the bench
+press: chest 1, triceps ½, shoulders ½).
+
+| Sets a week | |
+|---|---|
+| under 4 | low: likely below what builds muscle |
+| 4 to under 10 | effective: solid results for the time |
+| 10–20 | high-return range for growth |
+| over 20 | very high: extra sets add little |
+
+**Am I showing up?** Workouts per week against your goal: 2 by default when the plan
+has Session A or B, otherwise the number of planned days. Repeating a session counts. A
+new goal applies from the current week on.
+
+**Records.** At most one per lift per session: a new best estimated 1RM (on assisted
+and belt lifts, less help or more weight), otherwise more reps at a load than ever —
+unless an equal or heavier set already had as many.
+
+**Time off.** Nothing is said before 7 days; strength and muscle hold for about 2–3
+weeks. From 14 days: start with your last weights, 2–3 reps in reserve. From 21: start
+about 10% lighter. A single muscle is mentioned after 14 days without a set, helper
+sets included.

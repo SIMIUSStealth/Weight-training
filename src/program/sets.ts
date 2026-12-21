@@ -14,6 +14,11 @@ export function setKg(log: ExerciseLog, set: SetLog): number {
   return set.weightKg ?? log.weightKg
 }
 
+/** The completed sets done at the working load or heavier — drop sets left out. */
+export function workingSets(log: ExerciseLog): SetLog[] {
+  return log.sets.filter((s) => s.done && setKg(log, s) >= log.weightKg - 1e-9)
+}
+
 /** Weight moved by one set, kg × reps — 0 unless done at a positive load. */
 export function setVolumeKg(log: ExerciseLog, set: SetLog): number {
   const kg = setKg(log, set)

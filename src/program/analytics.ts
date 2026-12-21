@@ -2,10 +2,23 @@
 
 import { getExercise, MUSCLE_ORDER, type BlockId, type Muscle } from './exercises'
 import { isRelativeLoad } from './ladder'
-import { mondayIndex } from './plan'
+import { consistency, volumeLevel } from './metrics'
+import { mondayIndex, trainingDayCount } from './plan'
 import { epley1RM, tracksOneRM } from './records'
 import { setKg } from './sets'
-import type { DayPlan, SessionLog } from '../storage/types'
+import {
+  addWeeks,
+  calendarDays,
+  groupKey,
+  localDateKey,
+  startOfWeek,
+  trainedAt,
+  workoutDates,
+  workoutsByWeek,
+} from './weeks'
+import { DEFAULT_SETTINGS, type DayPlan, type SessionLog } from '../storage/types'
+
+export { groupKey, startOfWeek }
 
 export interface ExercisePoint {
   /** ISO date-time of the session. */
@@ -72,53 +85,30 @@ export function exerciseSeries(
 
 // ---------- session-level summaries ----------
 
-/** Local midnight of the Monday of `d`'s week. */
-export function startOfWeek(d: Date): Date {
-  const x = new Date(d)
-  x.setHours(0, 0, 0, 0)
-  x.setDate(x.getDate() - mondayIndex(x))
-  return x
-}
-
 /** Whole local-calendar days between an ISO timestamp and now (0 = today). */
 function calendarDaysAgo(iso: string): number {
-  const then = new Date(iso)
-  then.setHours(0, 0, 0, 0)
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  return Math.round((today.getTime() - then.getTime()) / 86_400_000)
+  return calendarDays(new Date(iso), new Date())
 }
 
 export interface OverviewStats {
   /** Distinct logical workouts (split parts count as one). */
   totalWorkouts: number
-  /** Distinct logical workouts trained this week (toward the base of 3). */
+  /** Distinct logical workouts of this week, by the day each was started. */
   thisWeek: number
   lastSessionAt: string | null
   daysSinceLast: number | null
-}
-
-/** The logical-workout key — parts of a split day share it. */
-export function groupKey(s: SessionLog): string {
-  return s.groupId ?? s.id
 }
 
 export function overview(sessions: SessionLog[]): OverviewStats {
   const completed = sessions
     .filter((s) => s.completedAt)
     .sort((a, b) => (a.completedAt! < b.completedAt! ? 1 : -1))
-  const weekStart = startOfWeek(new Date())
   const allGroups = new Set(completed.map(groupKey))
-  const weekGroups = new Set(
-    completed
-      .filter((s) => new Date(s.completedAt!) >= weekStart)
-      .map(groupKey),
-  )
   const lastSessionAt = completed[0]?.completedAt ?? null
   const daysSinceLast = lastSessionAt ? calendarDaysAgo(lastSessionAt) : null
   return {
     totalWorkouts: allGroups.size,
-    thisWeek: weekGroups.size,
+    thisWeek: workoutsByWeek(sessions).get(localDateKey(startOfWeek(new Date()))) ?? 0,
     lastSessionAt,
     daysSinceLast,
   }
@@ -197,12 +187,10 @@ export interface MuscleVolume {
 
 export type VolumeBand = 'low' | 'good' | 'high'
 
-/** Rough hypertrophy landmark on weekly hard sets per muscle. */
+/** Weekly sets in three bands — the same limits as metrics.ts volumeLevel. */
 export function volumeBand(sets: number): VolumeBand {
-  if (sets === 0) return 'low'
-  if (sets < 6) return 'low'
-  if (sets > 22) return 'high'
-  return 'good'
+  const level = volumeLevel(sets)
+  return level === 'low' ? 'low' : level === 'very-high' ? 'high' : 'good'
 }
 
 /** Completed sets and frequency per muscle for the current (Mon-based) week. */
@@ -212,7 +200,7 @@ export function weeklyVolume(sessions: SessionLog[]): MuscleVolume[] {
   for (const m of MUSCLE_ORDER) acc.set(m, { sets: 0, days: new Set() })
 
   for (const s of sessions) {
-    if (!s.completedAt || new Date(s.completedAt) < weekStart) continue
+    if (!s.completedAt || trainedAt(s) < weekStart) continue
     // Frequency counts logical workouts (groupKey), so split parts count once
     // and the tally is timezone-safe — consistent with overview() and the
     // "a split still counts as one workout" promise.
@@ -243,22 +231,26 @@ export interface WeekDayView {
   status: DayStatus
 }
 
+/**
+ * Plan days done in a week. A workout counts in the week it was started: a
+ * split day's later part, or one that ran past midnight on Sunday, never
+ * marks the same day of the NEXT week as done.
+ */
 export function completedWeekdaysInWeek(
   sessions: SessionLog[],
   weekStart: Date,
 ): Set<number> {
-  const weekEnd = new Date(weekStart)
-  weekEnd.setDate(weekEnd.getDate() + 7)
+  const weekEnd = addWeeks(weekStart, 1)
+  const dates = workoutDates(sessions)
   const days = new Set<number>()
   for (const s of sessions) {
     if (!s.completedAt) continue
-    const when = new Date(s.completedAt)
+    const when = dates.get(groupKey(s))!
     if (when < weekStart || when >= weekEnd) continue
     // Sessions logged before the weekly-plan feature carry no weekday tag —
-    // fall back to the local calendar day they were completed on, so a user's
+    // fall back to the local calendar day they were trained on, so a user's
     // pre-existing history still marks days done.
-    const weekday = s.weekday ?? mondayIndex(when)
-    days.add(weekday)
+    days.add(s.weekday ?? mondayIndex(when))
   }
   return days
 }
@@ -268,24 +260,17 @@ function completedWeekdaysThisWeek(sessions: SessionLog[]): Set<number> {
 }
 
 /**
- * Consecutive weeks the plan's training-day target was met. The current week
- * counts as soon as it hits the target; an unfinished current week doesn't
- * break the streak (it's still in play). Historical weeks are measured against
- * the CURRENT plan's target — a deliberate simplification.
+ * Consecutive weeks at the plan's default workouts-per-week goal.
+ * @deprecated Use consistency() from metrics.ts, which also knows the goal the
+ * lifter chose.
  */
-export function weekStreak(plan: DayPlan[], sessions: SessionLog[]): number {
-  const target = plan.filter((d) => d.blocks.length > 0).length
-  if (!target) return 0
-  const thisStart = startOfWeek(new Date())
-  let streak =
-    completedWeekdaysInWeek(sessions, thisStart).size >= target ? 1 : 0
-  for (let i = 1; i <= 520; i++) {
-    const ws = new Date(thisStart)
-    ws.setDate(ws.getDate() - 7 * i)
-    if (completedWeekdaysInWeek(sessions, ws).size >= target) streak++
-    else break
-  }
-  return streak
+export function weekStreak(
+  plan: DayPlan[],
+  sessions: SessionLog[],
+  now: Date = new Date(),
+): number {
+  if (!trainingDayCount(plan)) return 0
+  return consistency({ ...DEFAULT_SETTINGS, weeklyPlan: plan }, sessions, now).streak
 }
 
 /** Per-weekday view for the current week: blocks + status. */

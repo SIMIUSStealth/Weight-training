@@ -1,13 +1,14 @@
 // Personal records — pure functions over the session log.
 //
-// Three kinds of PR:
-//  - 'reps':  more reps in a single set at a given weight than ever before at
-//             that weight (the number double progression chases).
-//  - 'onerm': best estimated 1RM (Epley) across any weight — catches "heavier
-//             rung at fewer reps" strength gains the rep PR can't see. Only for
-//             absolute loads (bar, dumbbell, stack): a 1RM of "+5 kg on a dip
-//             belt" or of an assisted pull-up means nothing.
-//  - 'hold':  longest single hold (time exercises).
+// At most ONE per lift per session — the most telling that applies:
+//  1. 'onerm': a new best estimated 1RM (Epley). Only for absolute loads (bar,
+//     dumbbell, stack): a 1RM of "+5 kg on a dip belt" means nothing. Lifts
+//     relative to bodyweight have the load itself instead — less assistance or
+//     more on the belt than ever — stored as a 'reps' record at that load.
+//  2. 'reps':  more reps at a load than ever before at that load, unless an
+//     equal or heavier set already had as many (60 × 9 is no record once you
+//     have done 80 × 10). The first time at a load is not a rep record.
+//  'hold': the longest single hold (time exercises).
 //
 // A PR requires prior history of the same kind — a first-ever session sets the
 // baseline quietly instead of raining trophies on day one.
@@ -17,9 +18,10 @@ import { isRelativeLoad } from './ladder'
 import { setKg } from './sets'
 import type { PRRecord, SessionLog } from '../storage/types'
 
-/** Epley estimate: weight × (1 + reps/30). */
+/** Epley estimate: weight × (1 + reps/30) — a single is its own 1RM. */
 export function epley1RM(weightKg: number, reps: number): number {
   if (weightKg <= 0 || reps <= 0) return 0
+  if (reps === 1) return weightKg
   return weightKg * (1 + reps / 30)
 }
 
@@ -89,61 +91,85 @@ export function collectBests(
   return bests
 }
 
-/** PRs set by `finished` measured against `prior` completed sessions only. */
+/** The record a rep lift set in this session, if any. */
+function repsRecord(
+  def: ExerciseDef,
+  sets: { kg: number; reps: number }[],
+  bests: ExerciseBests,
+): PRRecord | null {
+  const heaviest = sets.reduce((a, b) =>
+    b.kg > a.kg + 1e-9 || (Math.abs(b.kg - a.kg) < 1e-9 && b.reps > a.reps) ? b : a,
+  )
+  if (tracksOneRM(def)) {
+    let top = { kg: 0, reps: 0, est: 0 }
+    for (const { kg, reps } of sets) {
+      const est = epley1RM(kg, reps)
+      if (est > top.est) top = { kg, reps, est }
+    }
+    if (bests.best1RM > 0 && top.est > bests.best1RM + 1e-9) {
+      return {
+        exerciseId: def.id,
+        kind: 'onerm',
+        weightKg: top.kg,
+        reps: top.reps,
+        value: top.est,
+      }
+    }
+  } else if (bests.topSet && heaviest.kg > bests.topSet.weightKg + 1e-9) {
+    return { exerciseId: def.id, kind: 'reps', weightKg: heaviest.kg, value: heaviest.reps }
+  }
+
+  // Heaviest first, so the one kept is the most telling.
+  const earlier = [...bests.repsAtWeight].map(([key, reps]) => ({ kg: Number(key), reps }))
+  for (const { kg, reps } of [...sets].sort((a, b) => b.kg - a.kg || b.reps - a.reps)) {
+    if (!bests.repsAtWeight.has(weightKey(kg))) continue
+    const matched =
+      earlier.some((e) => e.kg >= kg - 0.005 && e.reps >= reps) ||
+      sets.some((o) => o.kg > kg + 1e-9 && o.reps >= reps)
+    if (!matched) return { exerciseId: def.id, kind: 'reps', weightKg: kg, value: reps }
+  }
+  return null
+}
+
+/** PRs set by `finished` measured against `prior` completed sessions only — one per lift. */
 export function detectPRs(
   finished: SessionLog,
   prior: SessionLog[],
 ): PRRecord[] {
   const out: PRRecord[] = []
-  for (const log of finished.exercises) {
-    const done = log.sets.filter((s) => s.done)
+  for (const exerciseId of new Set(finished.exercises.map((e) => e.exerciseId))) {
+    const def = getExercise(exerciseId)
+    const done = finished.exercises
+      .filter((e) => e.exerciseId === exerciseId)
+      .flatMap((log) =>
+        log.sets
+          .filter((s) => s.done)
+          .map((s) => ({ kg: setKg(log, s), reps: s.reps ?? 0, seconds: s.seconds ?? 0 })),
+      )
     if (!done.length) continue
-    const def = getExercise(log.exerciseId)
-    const bests = collectBests(log.exerciseId, prior)
+    const bests = collectBests(exerciseId, prior)
 
     if (def.kind === 'time') {
-      const best = Math.max(...done.map((s) => s.seconds ?? 0))
+      const best = Math.max(...done.map((s) => s.seconds))
       if (bests.longestHold > 0 && best > bests.longestHold) {
-        out.push({ exerciseId: log.exerciseId, kind: 'hold', value: best })
+        out.push({ exerciseId, kind: 'hold', value: best })
       }
       continue
     }
-
-    // Most reps at each load used this session (a top set and its back-off
-    // sets are different loads), in the order the loads were first used.
-    const bestAt = new Map<string, { kg: number; reps: number }>()
-    for (const s of done) {
-      const reps = s.reps ?? 0
-      if (reps <= 0) continue
-      const kg = setKg(log, s)
-      const cur = bestAt.get(weightKey(kg))
-      if (!cur || reps > cur.reps) bestAt.set(weightKey(kg), { kg, reps })
-    }
-    if (!bestAt.size) continue
-    for (const [key, { kg, reps }] of bestAt) {
-      const priorAtWeight = bests.repsAtWeight.get(key)
-      if (priorAtWeight != null && reps > priorAtWeight) {
-        out.push({ exerciseId: log.exerciseId, kind: 'reps', weightKg: kg, value: reps })
-      }
-    }
-    if (tracksOneRM(def)) {
-      let top = { kg: 0, reps: 0, est: 0 }
-      for (const { kg, reps } of bestAt.values()) {
-        const est = epley1RM(kg, reps)
-        if (est > top.est) top = { kg, reps, est }
-      }
-      if (bests.best1RM > 0 && top.est > bests.best1RM + 1e-9) {
-        out.push({
-          exerciseId: log.exerciseId,
-          kind: 'onerm',
-          weightKg: top.kg,
-          reps: top.reps,
-          value: top.est,
-        })
-      }
-    }
+    const sets = done.filter((s) => s.reps > 0)
+    const record = sets.length ? repsRecord(def, sets, bests) : null
+    if (record) out.push(record)
   }
   return out
+}
+
+/**
+ * Records a session is credited with: one per lift. Sessions stamped before
+ * that was the rule can carry two for the same set; they are left as stored
+ * and counted once.
+ */
+export function recordCount(session: SessionLog): number {
+  return new Set((session.prs ?? []).map((p) => p.exerciseId)).size
 }
 
 /**
