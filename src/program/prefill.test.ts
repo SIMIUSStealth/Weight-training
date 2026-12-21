@@ -15,9 +15,13 @@ describe('prefillReps', () => {
     expect(prefillReps({ def: bar, kg: 100, lastReps: 10, lastKg: 70 })).toBe(5)
     expect(prefillReps({ def: bar, kg: 71, lastReps: 20, lastKg: 70 })).toBe(10)
     expect(prefillReps({ def: bar, kg: 75, lastReps: 0, lastKg: 70 })).toBe(5)
-    // a fixed target (3 × 10) has nowhere to go but the target
+  })
+
+  it('a fixed target opens short of it at a new load, by three reps at most', () => {
     const fixed = { ...bar, repMin: 10 }
-    expect(prefillReps({ def: fixed, kg: 75, lastReps: 10, lastKg: 70 })).toBe(10)
+    expect(prefillReps({ def: fixed, kg: 75, lastReps: 10, lastKg: 70 })).toBe(7)
+    expect(prefillReps({ def: fixed, kg: 100, lastReps: 10, lastKg: 70 })).toBe(7)
+    expect(prefillReps({ def: fixed, kg: 70, lastReps: 10, lastKg: 70 })).toBe(10)
   })
 
   it('same or lighter load: last time’s reps, whatever they were', () => {

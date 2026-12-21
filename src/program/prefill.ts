@@ -18,10 +18,15 @@ export function currentBodyweight(
   return latest?.bodyweightKg ?? settings.bodyweightKg
 }
 
+/** How far below a fixed target (3 × 10) the reps at a new load may open. */
+const FIXED_DROP = 3
+
 /**
  * Reps to pre-fill a set with. At last time's load or lighter: what was done
  * last time. Heavier: what that set predicts at the new load (Epley, turned
- * round), rounded down and kept inside the rep range. A load relative to
+ * round), rounded down and kept inside the rep range. A fixed target has no
+ * range to drop into, so it may open a few reps short — or ticking it through
+ * would log reps nobody did and level the lift up again. A load relative to
  * bodyweight counts the bodyweight too; without one, the bottom of the range.
  */
 export function prefillReps({
@@ -47,7 +52,9 @@ export function prefillReps({
   if (lastReps <= 0 || body + lastKg <= 0) return def.repMin
   const oneRM = (body + lastKg) * (1 + lastReps / 30)
   const reps = Math.floor(30 * (oneRM / (body + kg) - 1) + 1e-9)
-  return Math.min(def.repMax, Math.max(def.repMin, reps))
+  const floor =
+    def.repMin === def.repMax ? Math.max(1, def.repMin - FIXED_DROP) : def.repMin
+  return Math.min(def.repMax, Math.max(floor, reps))
 }
 
 export interface PastLift {
