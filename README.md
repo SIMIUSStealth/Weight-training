@@ -22,7 +22,7 @@ single-dumbbell home program is retired but its history is kept:
   ladder: the next barbell plate, dumbbell, machine pin or kettlebell — or less
   help on the assisted pull-up / dip machine, then weight on a belt. Step sizes
   match your gym (Settings → Gym equipment).
-- **Adaptive coaching** — detects stalls and suggests bridging / checking recovery,
+- **Adaptive coaching** — spots a stuck lift and says what to try from your logged effort,
   flags a starting load that was too light or heavy on day one, climbs the plank
   by +10 s, and tells you when an unloaded movement (ab wheel) needs a harder
   variation.

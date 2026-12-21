@@ -22,7 +22,8 @@ import {
   nextRung,
   type Increments,
 } from './ladder'
-import { setKg } from './sets'
+import { liftStatusFor } from './metrics'
+import { setKg, workingSets } from './sets'
 import type {
   ExerciseLog,
   ExerciseProgress,
@@ -59,9 +60,7 @@ export function worstSet(log: ExerciseLog, kind: ExerciseKind): number {
  */
 function allSetsAtLeast(log: ExerciseLog, def: ExerciseDef, n: number): boolean {
   return (
-    doneSets(log).filter(
-      (s) => setValue(s, def.kind) >= n && setKg(log, s) >= log.weightKg - 1e-9,
-    ).length >= def.sets
+    workingSets(log).filter((s) => setValue(s, def.kind) >= n).length >= def.sets
   )
 }
 
@@ -220,6 +219,7 @@ export interface Recommendation {
   lastWeightKg?: number
   hasHistory: boolean
   justLeveledUp: boolean
+  /** The lift is stuck, by the one rule for it: metrics.ts liftStatus. */
   stalled: boolean
   atTopRung: boolean
   /** One-line "what to chase" headline. */
@@ -250,6 +250,7 @@ export function computeRecommendation(
   progress: ExerciseProgress,
   sessions: SessionLog[],
   increments: Increments = DEFAULT_INCREMENTS,
+  now: Date = new Date(),
 ): Recommendation {
   const logs = exerciseLogsDesc(def.id, sessions)
   const weightKg = progress.currentWeightKg
@@ -333,13 +334,12 @@ export function computeRecommendation(
   // the strongest growth lever for a given volume).
   let effortNote: string | undefined
   if (def.kind === 'reps') {
-    const rirs = doneSets(last)
-      .map((s) => s.rir)
-      .filter((r): r is number => r != null)
+    const done = doneSets(last)
+    const rirs = done.map((s) => s.rir).filter((r): r is number => r != null)
     if (rirs.length) {
       const hardest = Math.min(...rirs) // fewest reps left = closest to failure
       const toFailure = rirs.filter((r) => r === 0).length
-      if (hardest >= 3) {
+      if (hardest >= 3 && rirs.length === done.length) {
         effortNote =
           'Last time you left 3+ in reserve on every set — too easy to drive much growth. Push to 1–2 reps short of failure, or move up a rung.'
       } else if (toFailure >= def.sets) {
@@ -360,22 +360,11 @@ export function computeRecommendation(
     justLeveledUp = last.leveledUp === true && last.newSeconds === targetSeconds
   }
 
-  // Stall: three+ consecutive sessions at the current rung with no new best,
-  // and not yet at the level-up threshold (reps only).
-  let stalled = false
-  if (def.kind === 'reps') {
-    const runAtWeight: number[] = []
-    for (const { log } of logs) {
-      if (Math.abs(log.weightKg - weightKg) < 1e-9) {
-        runAtWeight.push(bestSet(log, def.kind))
-      } else break
-    }
-    if (runAtWeight.length >= 3) {
-      const recent = runAtWeight[0]
-      const prior = Math.max(runAtWeight[1], runAtWeight[2])
-      stalled = recent <= prior && recent < def.repMax
-    }
-  }
+  // Stuck, rebuilding or on its way — one rule for the whole app. A load
+  // changed since the last session is a fresh start, whatever came before.
+  const status = liftStatusFor(def, sessions, now, increments)
+  const sameLoad = Math.abs(last.weightKg - weightKg) < 1e-9
+  const stalled = status?.state === 'stuck' && sameLoad && !justLeveledUp
 
   let headline: string
   let coach: string | undefined
@@ -398,11 +387,10 @@ export function computeRecommendation(
     coach = `Leveled up to ${load}. Reps will drop — that’s expected and correct. Work each set back to ${def.repMax}, then jump again.`
   } else if (stalled) {
     headline = beat ? `Beat ${beat}` : `${repTarget(def)} reps`
-    coach = loaded
-      ? `Stalled at ${load}. Check protein, sleep, and rest days first. You can bridge — push past ${def.repMax} reps (up to ${
-          def.repMax + 3
-        }) to build the strength for the next rung.`
-      : 'Stalled for 3 sessions. Check protein, sleep, and rest days first; if it sticks, shorten the range or use an easier variation and build back up.'
+    coach = status?.message
+  } else if (status?.state === 'rebuilding') {
+    headline = beat ? `Beat ${beat}` : `${repTarget(def)} reps × ${def.sets}`
+    coach = status.message
   } else if (!loaded) {
     headline = beat ? `Beat ${beat}` : `${repTarget(def)} reps × ${def.sets}`
     if (allSetsAtLeast(last, def, def.repMax)) {
@@ -413,6 +401,7 @@ export function computeRecommendation(
     coach = `Top of the ladder for this lift. Keep adding reps for now, then reassess — swap the variation, shift the rep range, or add a 4th set.`
   } else {
     headline = beat ? `Beat ${beat}` : `${repTarget(def)} reps × ${def.sets}`
+    if (sameLoad) coach = status?.message // "N of M reps to the next step."
   }
 
   return {

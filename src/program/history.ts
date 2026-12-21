@@ -2,9 +2,12 @@
 // session's duration, and moving a session to another day. Pure functions;
 // everything is in the device's local time, the way a calendar reads.
 
-import { groupKey } from './analytics'
+import { recordCount } from './records'
 import { sessionVolumeKg } from './sets'
+import { groupKey, localDateKey } from './weeks'
 import type { SessionLog } from '../storage/types'
+
+export { localDateKey }
 
 /** "12.4k" / "1,284" — big totals, compact. */
 export function compactNumber(v: number): string {
@@ -12,13 +15,6 @@ export function compactNumber(v: number): string {
   if (n >= 1_000_000) return `${+(n / 1_000_000).toFixed(1)}M`
   if (n >= 10_000) return `${+(n / 1000).toFixed(1)}k`
   return n.toLocaleString('en-US')
-}
-
-const two = (n: number) => String(n).padStart(2, '0')
-
-/** A date's local calendar day, YYYY-MM-DD. */
-export function localDateKey(d: Date): string {
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`
 }
 
 /**
@@ -47,6 +43,7 @@ export interface MonthRecap {
   workouts: number
   sets: number
   volumeKg: number
+  /** Records, at most one per lift per session. */
   prs: number
   /** Days of the month (1–31) with a session, mapped to that day's latest one. */
   days: Map<number, SessionLog>
@@ -61,7 +58,7 @@ export function monthRecap(sessions: SessionLog[], year: number, month: number):
   for (const s of inMonth) {
     const day = new Date(s.completedAt!).getDate()
     if (!days.has(day)) days.set(day, s) // newest first, so the first seen is the latest
-    prs += s.prs?.length ?? 0
+    prs += recordCount(s)
     volume += sessionVolumeKg(s)
     for (const e of s.exercises) sets += e.sets.filter((x) => x.done).length
   }
