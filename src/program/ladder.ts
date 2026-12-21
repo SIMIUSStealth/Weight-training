@@ -2,7 +2,8 @@
 // settings — its "rungs". Progression only ever moves to the ADJACENT rung and
 // never skips one (Training Spec §4). Each kind of gym equipment has its own
 // ladder; the step sizes that differ from gym to gym (the dumbbell rack, the
-// smallest barbell jump, machine/cable stacks) come from Settings.
+// smallest barbell jump, machine/cable stacks) come from Settings, where a
+// machine or cable exercise can also have a step of its own.
 
 export type Equipment =
   /** Olympic bar + plates; load = everything on the bar (20 kg bar included). */
@@ -63,6 +64,68 @@ export function resolveIncrements(stored?: Partial<Increments>): Increments {
   }
 }
 
+// ---------- one machine's own step ----------
+
+/** The weights one machine's stack has, when they differ from the gym default. */
+export interface LoadStep {
+  /** Gap between two weights (kg), one of LOAD_STEP_OPTIONS. */
+  kg: number
+  /** The lightest weight (kg), when it isn't one step: 7, 12, 17 … */
+  from?: number
+}
+
+export const LOAD_STEP_OPTIONS: readonly number[] = [1.25, 2.5, 5, 7, 10]
+const LOAD_FROM_MAX_KG = 100
+
+/** The gym's steps, with where this exercise's own stack starts. */
+export interface ExerciseIncrements extends Increments {
+  machineFrom?: number
+}
+
+/** The settings that decide an exercise's ladder. */
+export interface StepSettings {
+  increments?: Partial<Increments>
+  loadSteps?: Record<string, LoadStep>
+}
+
+type LoadedExercise = { id: string; equipment: Equipment }
+
+/** Machines and cables differ from each other; the rest is the gym's one set. */
+export function canOwnStep(equipment: Equipment): boolean {
+  return equipment === 'machine' || equipment === 'cable'
+}
+
+export function isLoadFrom(kg: unknown): kg is number {
+  return typeof kg === 'number' && kg > 0 && kg <= LOAD_FROM_MAX_KG
+}
+
+/** The step set for this exercise itself; undefined = it uses the gym default. */
+export function ownStep(ex: LoadedExercise, settings: StepSettings): LoadStep | undefined {
+  const own = settings.loadSteps?.[ex.id]
+  if (!own || !canOwnStep(ex.equipment) || !LOAD_STEP_OPTIONS.includes(own.kg)) return undefined
+  return isLoadFrom(own.from) ? { kg: own.kg, from: own.from } : { kg: own.kg }
+}
+
+/**
+ * The steps one exercise climbs by: the gym's, or its own machine's. Everything
+ * that needs an exercise's ladder takes these.
+ */
+export function incrementsFor(ex: LoadedExercise, settings: StepSettings): ExerciseIncrements {
+  const gym = resolveIncrements(settings.increments)
+  const own = ownStep(ex, settings)
+  return own ? { ...gym, machine: own.kg, machineFrom: own.from } : gym
+}
+
+/** Settings.loadSteps with this exercise's step set, or cleared (undefined). */
+export function withLoadStep(
+  settings: StepSettings,
+  exerciseId: string,
+  step: LoadStep | undefined,
+): Record<string, LoadStep> {
+  const { [exerciseId]: _old, ...rest } = settings.loadSteps ?? {}
+  return step ? { ...rest, [exerciseId]: step } : rest
+}
+
 // The adjustable home dumbbell's settings (the retired home program).
 export const DUMBBELL_LADDER_KG: readonly number[] = [
   2.5, 3.5, 4.5, 5.5, 6.5, 8, 9, 10, 11.5, 13.5, 16, 18, 20.5, 22.5, 24,
@@ -91,7 +154,7 @@ function steps(from: number, to: number, step: number): number[] {
 /** Every rung available for a piece of equipment, lightest first. */
 export function ladderFor(
   equipment: Equipment,
-  increments: Increments = DEFAULT_INCREMENTS,
+  increments: ExerciseIncrements = DEFAULT_INCREMENTS,
 ): readonly number[] {
   switch (equipment) {
     case 'barbell':
@@ -101,7 +164,7 @@ export function ladderFor(
     case 'machine':
     case 'cable':
       // Plate-loaded machines (leg press) climb well past a stack's 200 kg.
-      return steps(increments.machine, 400, increments.machine)
+      return steps(increments.machineFrom ?? increments.machine, 400, increments.machine)
     case 'kettlebell':
       return KETTLEBELL_LADDER_KG
     case 'bodyweight':

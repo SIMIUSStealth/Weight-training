@@ -22,7 +22,7 @@ import {
   selectedForSlot,
   type DayEntry,
 } from '../program/plan'
-import { formatLoad, resolveIncrements, type Increments } from '../program/ladder'
+import { formatLoad } from '../program/ladder'
 import {
   MAX_SETS,
   assessStartWeight,
@@ -388,7 +388,7 @@ function commitActive(
   active: SessionLog,
   sessions: SessionLog[],
   progress: Record<string, ExerciseProgress>,
-  increments: Increments,
+  settings: Settings,
 ): CommitResult {
   const newProgress: Record<string, ExerciseProgress> = { ...progress }
   const levelUps: LevelUp[] = []
@@ -420,7 +420,7 @@ function commitActive(
     // A session from before an exercise had a progress row (e.g. imported)
     // commits against its defaults.
     const before = newProgress[log.exerciseId] ?? defaultProgress(def)
-    const { log: judged, row, res } = judgeLog(log, before, active.id, increments)
+    const { log: judged, row, res } = judgeLog(log, before, active.id, settings)
     newProgress[log.exerciseId] = row
     committedExercises.push(judged)
 
@@ -462,8 +462,7 @@ function commitActive(
  */
 function revise(id: string, edited: SessionLog | null): void {
   const { sessions, progress, settings } = useStore.getState()
-  const increments = resolveIncrements(settings.increments)
-  const { sessions: revised, rows } = reviseSession(id, edited, sessions, progress, increments)
+  const { sessions: revised, rows } = reviseSession(id, edited, sessions, progress, settings)
   const restamped = new Map(restampPRs(revised).map((s) => [s.id, s]))
   const next = revised.map((s) => restamped.get(s.id) ?? s)
   const untouched = new Set(sessions)
@@ -785,7 +784,7 @@ export const useStore = create<StoreState>((set, get) => ({
       activeSession,
       sessions,
       progress,
-      resolveIncrements(get().settings.increments),
+      get().settings,
     )
     if (r.committedExercises.length === 0) {
       // nothing was actually performed — discard the empty session
@@ -842,7 +841,7 @@ export const useStore = create<StoreState>((set, get) => ({
       activeSession,
       sessions,
       progress,
-      resolveIncrements(get().settings.increments),
+      get().settings,
     )
     // Nothing performed yet → nothing to commit; leave the workout as-is.
     if (r.committedExercises.length === 0) return null

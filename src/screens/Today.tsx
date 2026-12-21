@@ -9,13 +9,12 @@ import {
   WEEKDAYS_LONG,
 } from '../program/plan'
 import {
-  doneDaysThisWeek,
   overview,
   relativeDay,
   staleWorkout,
   weekStatuses,
-  weekStreak,
 } from '../program/analytics'
+import { consistency } from '../program/metrics'
 import { isUntouchedLeftover } from '../program/session'
 import { useStore } from '../store/useStore'
 import { FinishSheet } from '../overlays/workout/Sheets'
@@ -45,9 +44,11 @@ export function Today() {
     [plan, sessions, current],
   )
   const stats = useMemo(() => overview(sessions), [sessions])
-  const streak = useMemo(() => weekStreak(plan, sessions), [plan, sessions])
+  const { streak, thisWeek, goal } = useMemo(
+    () => consistency(settings, sessions),
+    [settings, sessions],
+  )
   const target = trainingDayCount(plan)
-  const doneThisWeek = doneDaysThisWeek(sessions)
   const today = todayIndex()
 
   // The next planned day to train: today if it's still to-do, else the first
@@ -106,31 +107,24 @@ export function Today() {
         </div>
       </div>
 
-      {target > 0 && (
-        <div className="card" style={{ marginBottom: 14 }}>
-          <div className="row between" style={{ marginBottom: 10 }}>
-            <span className="row" style={{ gap: 7 }}>
-              <Flame
-                size={18}
-                style={{ color: streak > 0 ? 'var(--accent-ink)' : 'var(--faint)' }}
-              />
-              <span style={{ fontWeight: 800 }}>
-                {streak > 0
-                  ? `${streak}-week streak`
-                  : 'Finish the week to start a streak'}
-              </span>
+      <div className="card" style={{ marginBottom: 14 }}>
+        <div className="row between" style={{ marginBottom: 10 }}>
+          <span className="row" style={{ gap: 7 }}>
+            <Flame size={18} style={{ color: streak > 0 ? 'var(--accent-ink)' : 'var(--faint)' }} />
+            <span style={{ fontWeight: 800 }}>
+              {streak > 0 ? `${streak}-week streak` : `Hit ${goal} to start a streak`}
             </span>
-            <span className="small muted" style={{ fontWeight: 700 }}>
-              {doneThisWeek}/{target} this week
-            </span>
-          </div>
-          <div className="week-seg">
-            {Array.from({ length: target }, (_, i) => (
-              <span key={i} className={i < doneThisWeek ? 'on' : ''} />
-            ))}
-          </div>
+          </span>
+          <span className="small muted" style={{ fontWeight: 700, flexShrink: 0 }}>
+            {thisWeek}/{goal} this week
+          </span>
         </div>
-      )}
+        <div className="week-seg">
+          {Array.from({ length: goal }, (_, i) => (
+            <span key={i} className={i < thisWeek ? 'on' : ''} />
+          ))}
+        </div>
+      </div>
 
       {activeSession && stale ? (
         <div className="card" style={{ marginBottom: 0 }}>

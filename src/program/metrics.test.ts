@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ALL_EXERCISES, effectiveDef, getExercise } from './exercises'
+import { incrementsFor } from './ladder'
 import {
   consistency,
   goalForWeek,
@@ -226,6 +227,14 @@ describe('liftStatus', () => {
         exercises: [log('lat-pulldown', 50, [...reps(10, 8, 8), { reps: 12, rir: 0, done: true, weightKg: 35 }])],
       }))
       expect(advice(s)).toBe('log-effort')
+    })
+    it('judges the top rung by the machine’s own steps', () => {
+      const top = [29, 22, 15, 8, 1].map((d) => at(397, d, 10, 10, 10))
+      const own = incrementsFor(getExercise('lat-pulldown'), {
+        loadSteps: { 'lat-pulldown': { kg: 10, from: 7 } }, // 7, 17 … 397
+      })
+      expect(liftStatus('lat-pulldown', top, 'b-pull', NOW, own)?.advice).toBe('change-it')
+      expect(liftStatus('lat-pulldown', top, 'b-pull', NOW)?.state).toBe('moving') // 400 is next
     })
     it('nowhere heavier to go: make it harder', () => {
       const wheel = [29, 22, 15, 8, 1].map((d) => sess(ago(d), [log('ab-wheel-rollout', 0, reps(12, 12, 12))]))

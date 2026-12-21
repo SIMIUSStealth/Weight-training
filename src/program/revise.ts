@@ -8,7 +8,7 @@
 // decides. Sessions saved before the marks existed have none: nothing moves.
 
 import { effectiveDef, getExercise } from './exercises'
-import { formatLoad, type Increments } from './ladder'
+import { formatLoad, incrementsFor, type StepSettings } from './ladder'
 import { applyProgression, type ProgressionResult } from './progression'
 import { normalizeLoads } from './sets'
 import { formatSeconds } from './analytics'
@@ -19,12 +19,12 @@ export function judgeLog(
   log: ExerciseLog,
   before: ExerciseProgress,
   sessionId: string,
-  increments: Increments,
+  settings: StepSettings,
 ): { log: ExerciseLog; row: ExerciseProgress; res: ProgressionResult } {
   const { leveledUp: _up, newWeightKg: _kg, newSeconds: _s, ...rest } = log
   // Judged by the scheme of the slot it ran in (Session A's 3 × 8, …).
   const def = effectiveDef(getExercise(log.exerciseId), log.slot)
-  const res = applyProgression(def, before, rest, increments)
+  const res = applyProgression(def, before, rest, incrementsFor(def, settings))
   const stamps = res.leveledUp
     ? { leveledUp: true, newWeightKg: res.newWeightKg, newSeconds: res.newSeconds }
     : {}
@@ -77,7 +77,7 @@ export function reviseSession(
   edited: SessionLog | null,
   sessions: SessionLog[],
   progress: Record<string, ExerciseProgress>,
-  increments: Increments,
+  settings: StepSettings,
 ): Revision {
   const old = sessions.find((s) => s.id === id)
   if (!old) return { sessions, rows: [] }
@@ -94,7 +94,7 @@ export function reviseSession(
       const logs = (session?.exercises ?? [])
         .filter((e) => e.exerciseId === exerciseId)
         .map((e) => {
-          const judged = judgeLog(e, row, id, increments)
+          const judged = judgeLog(e, row, id, settings)
           row = judged.row
           return judged.log
         })

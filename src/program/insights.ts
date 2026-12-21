@@ -5,6 +5,7 @@ import { effectiveDef, getExercise, MUSCLE_ORDER, type Muscle } from './exercise
 import { consistency, MUSCLE_GROUPS, type MuscleGroup } from './metrics'
 import { muscleShares } from './muscle-map'
 import { mondayIndex, planSlotFor, trainingDayCount, WEEKDAYS_LONG } from './plan'
+import { incrementsFor, type StepSettings } from './ladder'
 import { computeRecommendation } from './progression'
 import { epley1RM, recordCount, tracksOneRM } from './records'
 import { sessionVolumeKg, setKg, setVolumeKg } from './sets'
@@ -251,7 +252,8 @@ function gapAdvice(days: number): string {
 
 /**
  * What needs attention. `weeklyGoals` is Settings.weeklyGoals: without it the
- * week is judged against the plan's default goal.
+ * week is judged against the plan's default goal. `steps` is the settings the
+ * lifts climb by.
  */
 export function urgencies(
   plan: DayPlan[],
@@ -261,6 +263,7 @@ export function urgencies(
   now = new Date(),
   program?: Record<string, string>,
   weeklyGoals?: Settings['weeklyGoals'],
+  steps: StepSettings = {},
 ): Urgency[] {
   const out: Urgency[] = []
   const completed = sessions.filter((s) => s.completedAt)
@@ -325,7 +328,7 @@ export function urgencies(
     // Judged against the rep target the week runs it at.
     const def = effectiveDef(getExercise(id), planSlotFor(id, plan, program)?.id)
     if (def.kind !== 'reps') continue
-    const rec = computeRecommendation(def, p, sessions, undefined, now)
+    const rec = computeRecommendation(def, p, sessions, incrementsFor(def, steps), now)
     if (rec.stalled) {
       out.push({ kind: 'stalled', exerciseId: id, message: `${def.name}: ${rec.coach}` })
     }

@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react'
 import { getExercise } from '../program/exercises'
 import {
   calendarWeeks,
-  compactNumber,
   monthRecap,
   monthSessions,
   sessionDurationMin,
@@ -11,6 +10,8 @@ import { sessionTitle } from '../program/plan'
 import { sessionVolumeKg } from '../program/sets'
 import { useStore } from '../store/useStore'
 import { Sparkline } from '../ui/charts'
+import { recordCount } from '../program/records'
+import { formatCount, formatDecimal, formatTotal } from '../ui/format'
 import { BodyModal, todayKey } from '../ui/BodyModal'
 import { EmptyState } from '../ui/components'
 import {
@@ -25,7 +26,7 @@ import type { SessionLog } from '../storage/types'
 
 const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
 
-/** "52 min · 21 sets · 4.2k kg" — whichever parts the session has. */
+/** "52 min · 21 sets · 9 223 kg" — whichever parts the session has. */
 function sessionFacts(s: SessionLog): string {
   const sets = s.exercises.reduce((n, e) => n + e.sets.filter((x) => x.done).length, 0)
   const min = sessionDurationMin(s)
@@ -33,7 +34,7 @@ function sessionFacts(s: SessionLog): string {
   return [
     min != null ? `${min} min` : '',
     `${sets} sets`,
-    volume > 0 ? `${compactNumber(volume)} kg` : '',
+    volume > 0 ? `${formatTotal(volume)} kg` : '',
   ]
     .filter(Boolean)
     .join(' · ')
@@ -58,6 +59,7 @@ export function History() {
     [sessions, month],
   )
   const recap = useMemo(() => monthRecap(sessions, month.year, month.month), [sessions, month])
+  const records = useMemo(() => inMonth.reduce((n, s) => n + recordCount(s), 0), [inMonth])
   const weeks = useMemo(() => calendarWeeks(month.year, month.month), [month])
 
   const now = new Date()
@@ -77,17 +79,17 @@ export function History() {
       [...bodyStats]
         .filter((b) => b.bodyweightKg != null)
         .sort((a, b) => (a.date < b.date ? -1 : 1))
-        .map((b) => b.bodyweightKg!),
+        .map((b) => ({ t: Date.parse(`${b.date}T12:00`), y: b.bodyweightKg! })),
     [bodyStats],
   )
-  const latestBw = bwSeries[bwSeries.length - 1]
+  const latestBw = bwSeries[bwSeries.length - 1]?.y
 
   return (
-    <div className="screen fade-in">
+    <div className="screen fade-in tall-taps">
       <div className="topbar">
         <div>
           <h1>History</h1>
-          <div className="sub">{total} sessions logged</div>
+          <div className="sub">{total} session{total === 1 ? '' : 's'} logged</div>
         </div>
       </div>
 
@@ -141,15 +143,15 @@ export function History() {
             <div className="label">workouts</div>
           </div>
           <div>
-            <div className="num">{recap.sets}</div>
+            <div className="num">{formatCount(recap.sets)}</div>
             <div className="label">sets</div>
           </div>
           <div>
-            <div className="num">{compactNumber(recap.volumeKg)}</div>
-            <div className="label">kg lifted</div>
+            <div className="num">{formatTotal(recap.volumeKg)}</div>
+            <div className="label">kg moved</div>
           </div>
           <div>
-            <div className="num">{recap.prs}</div>
+            <div className="num">{records}</div>
             <div className="label">records</div>
           </div>
         </div>
@@ -169,6 +171,7 @@ export function History() {
       ) : (
         inMonth.map((s) => {
           const levelUps = s.exercises.filter((e) => e.leveledUp).length
+          const records = recordCount(s)
           const names = s.exercises
             .filter((e) => e.sets.some((x) => x.done))
             .map((e) => getExercise(e.exerciseId).name)
@@ -181,9 +184,9 @@ export function History() {
               <div className="row between">
                 <div className="card-title grow clip-line">{sessionTitle(s)}</div>
                 <div className="row" style={{ gap: 6, flexShrink: 0 }}>
-                  {(s.prs?.length ?? 0) > 0 && (
+                  {records > 0 && (
                     <span className="chip" style={{ color: 'var(--accent-ink)' }}>
-                      <Trophy size={13} /> {s.prs!.length}
+                      <Trophy size={13} /> {records}
                     </span>
                   )}
                   {levelUps > 0 && (
@@ -202,7 +205,7 @@ export function History() {
                 })}{' '}
                 · {sessionFacts(s)}
               </div>
-              <div className="tiny faint clip-line" style={{ marginTop: 6 }}>
+              <div className="tiny muted clip-line" style={{ marginTop: 6 }}>
                 {names.join(' · ')}
               </div>
               {s.notes && (
@@ -230,14 +233,12 @@ export function History() {
           <div className="row between" style={{ marginTop: 10 }}>
             <div>
               <div style={{ fontSize: 22, fontWeight: 800 }}>
-                {latestBw}
+                {formatDecimal(latestBw)}
                 <span className="muted small"> kg</span>
               </div>
-              <div className="tiny faint">latest bodyweight</div>
+              <div className="tiny muted">latest bodyweight</div>
             </div>
-            <div style={{ width: 130 }}>
-              <Sparkline values={bwSeries} color="var(--info)" />
-            </div>
+            <Sparkline points={bwSeries} width={130} height={40} color="var(--info)" />
           </div>
         ) : (
           <div className="small muted" style={{ marginTop: 8 }}>

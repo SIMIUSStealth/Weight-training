@@ -1,12 +1,11 @@
 import { useState } from 'react'
 import { getExercise, type ExerciseDef } from '../program/exercises'
 import {
-  compactNumber,
   localDateKey,
   moveSessionToDay,
   sessionDurationMin,
 } from '../program/history'
-import { formatLoad, formatLoadShort, resolveIncrements } from '../program/ladder'
+import { formatLoad, formatLoadShort } from '../program/ladder'
 import { sessionTitle } from '../program/plan'
 import { MAX_SETS, isLoaded } from '../program/progression'
 import { loadChanges, reviseSession, tidySession } from '../program/revise'
@@ -14,6 +13,7 @@ import { formatSeconds } from '../program/analytics'
 import { sessionVolumeKg, setKg } from '../program/sets'
 import { useStore } from '../store/useStore'
 import { Modal, Stepper, WeightPad, muscleColor } from '../ui/components'
+import { effortLabel, formatDecimal, formatTotal } from '../ui/format'
 import { ArrowUp, ChevronLeft, Pencil, Plus, Trash, Trophy, X } from '../ui/icons'
 import type { ExerciseLog, SessionLog, SetLog } from '../storage/types'
 
@@ -22,7 +22,7 @@ function setLabel(def: ExerciseDef, log: ExerciseLog, s: SetLog): string {
   const value =
     def.kind === 'time' ? formatSeconds(s.seconds ?? 0) : `${s.reps ?? 0}${def.perArm ? '/side' : ''}`
   return s.weightKg != null && isLoaded(def)
-    ? `${value} × ${formatLoadShort(def.equipment, setKg(log, s))}`
+    ? `${value} × ${formatLoad(def.equipment, setKg(log, s))}`
     : value
 }
 
@@ -32,7 +32,7 @@ const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'center
 export function SessionDetail({ sessionId }: { sessionId: string }) {
   const sessions = useStore((s) => s.sessions)
   const progress = useStore((s) => s.progress)
-  const increments = useStore((s) => s.settings.increments)
+  const settings = useStore((s) => s.settings)
   const session = sessions.find((x) => x.id === sessionId)
   const deleteSession = useStore((s) => s.deleteSession)
   const updateSession = useStore((s) => s.updateSession)
@@ -90,7 +90,7 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
       edited && tidySession(edited),
       sessions,
       progress,
-      resolveIncrements(increments),
+      settings,
     )
     return loadChanges(rows, progress, !!edited)
   }
@@ -120,7 +120,7 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
 
   return (
     <div className="overlay">
-      <div className="overlay-head">
+      <div className="overlay-head tall-taps">
         <div className="row" style={{ gap: 10 }}>
           {draft ? (
             <button className="btn btn-sm" onClick={() => setDraft(null)}>
@@ -135,7 +135,7 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
             <div style={{ fontWeight: 800, fontSize: 16 }}>
               {draft ? 'Edit session' : sessionTitle(session)}
             </div>
-            <div className="tiny faint">
+            <div className="tiny muted">
               {when.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
             </div>
           </div>
@@ -161,7 +161,7 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
         </div>
       </div>
 
-      <div className="overlay-body">
+      <div className="overlay-body tall-taps">
         {draft ? (
           <div className="card">
             <div className="field">
@@ -214,8 +214,8 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
                 <div className="label">sets</div>
               </div>
               <div>
-                <div className="num">{volume > 0 ? compactNumber(volume) : '—'}</div>
-                <div className="label">kg lifted</div>
+                <div className="num">{volume > 0 ? formatTotal(volume) : '—'}</div>
+                <div className="label">kg moved</div>
               </div>
             </div>
             {session.notes && (
@@ -225,7 +225,7 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
             )}
             {session.bodyweightKg != null && (
               <div className="coach coach-info" style={{ marginBottom: 12 }}>
-                Bodyweight that day: {session.bodyweightKg} kg
+                Bodyweight that day: {formatDecimal(session.bodyweightKg)} kg
               </div>
             )}
           </>
@@ -234,7 +234,7 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
         {shown.exercises.map((e, ex) => {
           const def = getExercise(e.exerciseId)
           const loaded = isLoaded(def)
-          const prs = (session.prs ?? []).filter((p) => p.exerciseId === e.exerciseId).length
+          const record = (session.prs ?? []).some((p) => p.exerciseId === e.exerciseId)
           if (!draft && !e.sets.some((s) => s.done)) return null
           return (
             <div className="card" key={e.exerciseId}>
@@ -252,9 +252,9 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
                   <span className="card-title">{def.name}</span>
                 </div>
                 <div className="row" style={{ gap: 8 }}>
-                  {!draft && prs > 0 && (
+                  {!draft && record && (
                     <span className="chip" style={{ color: 'var(--accent-ink)' }}>
-                      <Trophy size={13} /> {prs}
+                      <Trophy size={13} /> record
                     </span>
                   )}
                   {!draft && e.leveledUp && (
@@ -272,7 +272,9 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
                         {formatLoad(def.equipment, e.weightKg)}
                       </button>
                     ) : (
-                      <span style={{ fontWeight: 800 }}>{formatLoad(def.equipment, e.weightKg)}</span>
+                      <span style={{ fontWeight: 800, whiteSpace: 'nowrap' }}>
+                        {formatLoad(def.equipment, e.weightKg)}
+                      </span>
                     ))}
                 </div>
               </div>
@@ -314,7 +316,7 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
                       </div>
                       <button
                         className="icon-btn"
-                        style={{ width: 36, height: 36, color: 'var(--danger)' }}
+                        style={{ color: 'var(--danger)' }}
                         aria-label={`remove set ${j + 1}`}
                         onClick={() => removeSet(ex, j)}
                       >
@@ -341,7 +343,7 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
                     />
                   </div>
                   {e.sets.length === 0 && (
-                    <div className="tiny faint" style={{ marginTop: 8 }}>
+                    <div className="tiny muted" style={{ marginTop: 8 }}>
                       No sets left — this exercise is removed when you save.
                     </div>
                   )}
@@ -352,8 +354,9 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
                     {e.sets
                       .filter((s) => s.done)
                       .map((s, i) => (
-                        <span key={i} className="chip" style={{ background: 'var(--surface-3)' }}>
-                          {setLabel(def, e, s)}
+                        <span key={i} className="chip set-chip">
+                          <b>{setLabel(def, e, s)}</b>
+                          {effortLabel(s.rir)}
                         </span>
                       ))}
                   </div>
@@ -369,7 +372,7 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
         })}
 
         {draft && (
-          <div className="tiny faint" style={{ textAlign: 'center', marginTop: 6 }}>
+          <div className="tiny muted" style={{ textAlign: 'center', marginTop: 6 }}>
             Saving re-checks your personal records.{' '}
             {movesWith(draft) || 'Current loads stay as they are.'}
           </div>

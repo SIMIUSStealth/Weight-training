@@ -22,7 +22,7 @@
   /* semantic */
   --success: #0e7a40;
   --success-dim: #e6f5ec;
-  --danger: #d92d20;
+  --danger: #cf291d;
   --info: #2563eb;
 
   /* muscle dots */
@@ -1432,5 +1432,349 @@ a {
 }
 .move-card + .move-card,
 .coach + .move-card {
+  margin-top: 12px;
+}
+
+/* ==========================================================================
+   Analytics: Insights, exercise page charts, session and set chips
+   ========================================================================== */
+
+/* a section named by the question it answers */
+.question {
+  margin: 32px 2px 12px;
+}
+.question:first-child {
+  margin-top: 4px;
+}
+.question h2 {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  margin: 0;
+}
+.question p {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.fine {
+  margin: 0 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.promise {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.promise li {
+  padding: 8px 0;
+}
+.promise b {
+  display: block;
+  color: var(--text);
+}
+
+/* rows that open a lift */
+.card.rows {
+  padding: 4px 16px;
+}
+.link-row,
+.disclose {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 0;
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--border);
+  color: inherit;
+  text-align: left;
+}
+.card.rows > :first-child {
+  border-top: 0;
+}
+.line-chart ~ .disclose {
+  margin-top: 12px;
+}
+.link-row > svg,
+.disclose > svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.link-row .t,
+.disclose .t {
+  display: block;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.link-row .s,
+.disclose .s {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.link-row .s.strong {
+  color: var(--text);
+}
+.turn {
+  transition: transform 0.15s ease;
+}
+.turn.open {
+  transform: rotate(90deg);
+}
+.verdict {
+  flex-shrink: 0;
+  min-width: 64px;
+  text-align: right;
+  white-space: nowrap;
+  line-height: 1.3;
+}
+.verdict b {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  font-size: 14px;
+}
+.verdict > span {
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.verdict.up svg {
+  color: var(--success);
+}
+.verdict.down svg {
+  color: var(--accent-ink);
+  transform: rotate(180deg);
+}
+@media (max-width: 350px) {
+  .link-row .spark {
+    display: none;
+  }
+}
+.plain-rows {
+  padding-bottom: 8px;
+  font-size: 13px;
+}
+.plain-rows > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 0;
+}
+.plain-rows > div > :last-child {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* weekly sets per muscle, on one shared scale */
+.vol-scale {
+  position: relative;
+  height: 16px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.vol-scale span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+.vol > button {
+  appearance: none;
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font-size: 14px;
+  text-align: left;
+}
+.vol .nums {
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.vol .nums b {
+  font-size: 14px;
+  color: var(--text);
+}
+.vol button svg {
+  color: var(--muted);
+}
+.vol .track {
+  position: relative;
+  display: block;
+  height: 8px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: var(--surface-3);
+}
+.vol .fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.vol .track i {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--muted);
+  box-shadow: 0 0 0 1px var(--surface);
+}
+.vol-more {
+  padding: 2px 0 10px 16px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.vol-more .plain-rows {
+  margin-top: 4px;
+  padding-bottom: 0;
+  color: var(--text);
+}
+
+/* two figures under a chart */
+.facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.facts b {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.facts span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.tile-grid.quiet .num {
+  font-size: 19px;
+}
+.tile-grid.quiet .label {
+  color: var(--muted);
+}
+
+/* charts */
+.chart-text {
+  font-size: 12px;
+  fill: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.chart-text.strong {
+  font-weight: 700;
+  fill: var(--text);
+}
+.chart-text.halo {
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+.chart-hit {
+  display: block;
+  touch-action: pan-y; /* slide sideways to read, up and down still scrolls */
+  user-select: none;
+  -webkit-user-select: none;
+}
+.line-chart {
+  border-radius: var(--radius-sm);
+}
+.line-chart:focus {
+  outline: none;
+}
+.line-chart:focus-visible {
+  box-shadow: 0 0 0 3px var(--accent);
+}
+.chart-readout {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.chart-readout b {
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.chart-readout span {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* a set with how hard it was: "8  2 left" */
+.chip.set-chip {
+  background: var(--surface-2);
+  font-weight: 500;
+  font-size: 12px;
+}
+.set-chip b {
+  font-weight: 800;
+  color: var(--text);
+}
+
+/* controls on these screens, at finger size */
+.tall-taps .segmented button,
+.tall-taps .btn,
+.tall-taps .pop-row {
+  min-height: 44px;
+}
+.tall-taps .icon-btn {
+  width: 44px;
+  height: 44px;
+}
+.tall-taps .pop-row + .pop-row {
+  margin-top: 0;
+}
+.tall-taps .pop-row {
+  padding: 8px 0;
+}
+.tall-taps .cal {
+  row-gap: 10px;
+}
+.tall-taps .cal-day {
+  position: relative;
+}
+.tall-taps .cal-day::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+}
+.tall-taps .recap .label {
+  color: var(--muted);
+}
+@media (max-width: 350px) {
+  .tall-taps .recap .label {
+    letter-spacing: 0;
+  }
+}
+.overlay-body > .coach + .card {
   margin-top: 12px;
 }

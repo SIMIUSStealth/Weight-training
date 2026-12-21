@@ -115,6 +115,35 @@ describe('store: full workout → progression → persistence', () => {
     expect(useStore.getState().progress['bench-press'].currentWeightKg).toBe(35)
   })
 
+  it('climbs a machine by its own step, and only that machine', () => {
+    useStore.getState().updateSettings({
+      increments: { machine: 2.5 },
+      loadSteps: { 'cable-row': { kg: 5, from: 7 } }, // 7, 12 … 37
+    })
+    useStore.getState().startDay(0)
+    // The 35 kg it was on isn't on that stack: trained as it is, then snapped.
+    expect(
+      useStore.getState().activeSession!.exercises.find((e) => e.exerciseId === 'cable-row')!.weightKg,
+    ).toBe(35)
+    logAll('cable-row', 8, 8, 8)
+    logAll('machine-chest-press', 8, 8, 8)
+    const summary = useStore.getState().finishSession()
+    expect(useStore.getState().progress['cable-row'].currentWeightKg).toBe(37)
+    expect(useStore.getState().progress['machine-chest-press'].currentWeightKg).toBe(32.5)
+    expect(summary!.levelUps.find((l) => l.exerciseId === 'cable-row')).toMatchObject({
+      from: '35 kg',
+      to: '37 kg',
+    })
+  })
+
+  it('climbs by a machine’s own step when the workout is split', () => {
+    useStore.getState().updateSettings({ loadSteps: { 'cable-row': { kg: 7 } } })
+    useStore.getState().startDay(0)
+    logAll('cable-row', 8, 8, 8)
+    useStore.getState().splitSession()
+    expect(useStore.getState().progress['cable-row'].currentWeightKg).toBe(42)
+  })
+
   it('runs the kettlebell circuit: next bell for full rounds, plank adds time', () => {
     const s = useStore.getState()
     s.toggleDayBlock(0, 'kb-core')
@@ -154,6 +183,36 @@ describe('store: backup', () => {
     expect(useStore.getState().settings.lastBackupAt).toBeUndefined()
     useStore.getState().recordBackup()
     expect(useStore.getState().settings.lastBackupAt).toBeTruthy()
+  })
+
+  it('carries a machine’s own step through export and import', async () => {
+    const loadSteps = { 'cable-row': { kg: 5, from: 7 }, 'leg-press': { kg: 10 } }
+    useStore.getState().updateSettings({ loadSteps })
+    const file = JSON.stringify(useStore.getState().getBackup())
+    await useStore.getState().resetEverything()
+    expect(useStore.getState().settings.loadSteps).toBeUndefined()
+
+    await useStore.getState().importData(JSON.parse(file) as BackupFile)
+    expect(useStore.getState().settings.loadSteps).toEqual(loadSteps)
+    await flush()
+    await useStore.getState().init() // and it is on the device, not just in memory
+    expect(useStore.getState().settings.loadSteps).toEqual(loadSteps)
+  })
+
+  it('loads a backup from before own steps, and one with a broken step', async () => {
+    const backup = useStore.getState().getBackup()
+    expect(backup.settings).not.toHaveProperty('loadSteps')
+    await useStore.getState().importData(backup)
+    expect(useStore.getState().settings.loadSteps).toBeUndefined()
+
+    const loadSteps = { 'cable-row': { kg: 'lots' } } as never
+    await useStore
+      .getState()
+      .importData({ ...backup, settings: { ...backup.settings, loadSteps } })
+    useStore.getState().startDay(0)
+    logAll('cable-row', 8, 8, 8)
+    useStore.getState().finishSession()
+    expect(useStore.getState().progress['cable-row'].currentWeightKg).toBe(40) // the gym's 5 kg
   })
 
   it('rejects a malformed backup without destroying existing data', async () => {
@@ -945,6 +1004,26 @@ describe('store: taking a level-up back', () => {
     expect(st().progress['plank'].targetSeconds).toBe(40)
     st().deleteSession(id)
     expect([kg('kb-swing'), st().progress['plank'].targetSeconds]).toEqual([16, 30])
+  })
+
+  it('climbs again by the machine’s own step, from its own lightest weight', () => {
+    st().updateSettings({
+      increments: { machine: 2.5 },
+      loadSteps: { 'cable-row': { kg: 5, from: 7 }, 'machine-chest-press': { kg: 7 } },
+    })
+    const s1 = train({ 'cable-row': [8, 8, 8], 'machine-chest-press': [8, 8, 8] })
+    const both = () => [kg('cable-row'), kg('machine-chest-press')]
+    expect(both()).toEqual([37, 35]) // 7, 12 … 37 and 7, 14 … 35
+    edit(s1.id, 'cable-row', [8, 8, 7])
+    edit(s1.id, 'machine-chest-press', [8, 8, 7])
+    expect(both()).toEqual([35, 30])
+    edit(s1.id, 'cable-row', [8, 8, 8])
+    edit(s1.id, 'machine-chest-press', [8, 8, 8])
+    expect(both()).toEqual([37, 35])
+    // Another step since doesn't change where it started.
+    st().updateSettings({ loadSteps: { 'cable-row': { kg: 10 } } })
+    st().deleteSession(s1.id)
+    expect(both()).toEqual([35, 30])
   })
 
   it('survives a backup: exported, imported, then deleted', async () => {
