@@ -139,6 +139,55 @@ export function EmptyState({
   )
 }
 
+/**
+ * A full-screen page over the app. Focus moves into it and the page it covers
+ * is inert until it closes; then focus goes back to what opened it. Escape does
+ * what the back button does — leave `onBack` out where there is none, or where
+ * leaving would lose an edit or put away a workout.
+ */
+export function Overlay({
+  label,
+  onBack,
+  children,
+}: {
+  label: string
+  onBack?: () => void
+  children: ReactNode
+}) {
+  const root = useRef<HTMLDivElement>(null)
+  const back = useRef(onBack)
+  back.current = onBack
+
+  useEffect(() => {
+    const page = root.current!
+    const before = document.activeElement
+    // Not everything beside it: the failed-save notice stays in reach.
+    const covered = page.parentElement!.querySelectorAll<HTMLElement>(
+      ':scope > .screen, :scope > .bottom-nav',
+    )
+    covered.forEach((el) => (el.inert = true))
+    page.focus({ preventScroll: true })
+    const onKey = (e: KeyboardEvent) => {
+      // A sheet on top takes Escape for itself, whichever of the two hears it first.
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
+      if (page.querySelector('[role="dialog"]')) return
+      back.current?.()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      covered.forEach((el) => (el.inert = false))
+      if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true })
+    }
+  }, [])
+
+  return (
+    <div ref={root} className="overlay" role="dialog" aria-label={label} tabIndex={-1}>
+      {children}
+    </div>
+  )
+}
+
 export function Modal({
   title,
   onClose,
@@ -158,7 +207,10 @@ export function Modal({
     const before = document.activeElement
     panel.current?.focus({ preventScroll: true })
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close.current()
+      if (e.key === 'Escape') {
+        e.preventDefault() // it closes this sheet, not the page under it
+        close.current()
+      }
       if (e.key !== 'Tab' || !panel.current) return
       const stops = [
         ...panel.current.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea'),

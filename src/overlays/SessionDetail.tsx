@@ -13,7 +13,7 @@ import { formatDay, formatSeconds } from '../program/analytics'
 import { sessionVolumeKg, setKg } from '../program/sets'
 import { trainedAt } from '../program/weeks'
 import { useStore } from '../store/useStore'
-import { Modal, Stepper, WeightPad, muscleColor } from '../ui/components'
+import { Modal, Overlay, Stepper, WeightPad, muscleColor } from '../ui/components'
 import { effortLabel, formatDecimal, formatTotal } from '../ui/format'
 import { ArrowUp, ChevronLeft, Pencil, Plus, Trash, Trophy, X } from '../ui/icons'
 import type { ExerciseLog, SessionLog, SetLog } from '../storage/types'
@@ -48,13 +48,13 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
 
   if (!session) {
     return (
-      <div className="overlay">
+      <Overlay label="Session" onBack={closeOverlay}>
         <div className="overlay-body">
           <button className="btn" onClick={closeOverlay}>
             Back
           </button>
         </div>
-      </div>
+      </Overlay>
     )
   }
 
@@ -120,7 +120,10 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
   const padLog = pad && draft ? draft.exercises[pad.ex] : null
 
   return (
-    <div className="overlay">
+    <Overlay
+      label={sessionTitle(session)}
+      onBack={draft ? undefined : closeOverlay} // an open edit is only left by Cancel or Save
+    >
       <div className="overlay-head tall-taps">
         <div className="row" style={{ gap: 10 }}>
           {draft ? (
@@ -411,6 +414,6 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
           </button>
         </Modal>
       )}
-    </div>
+    </Overlay>
   )
 }

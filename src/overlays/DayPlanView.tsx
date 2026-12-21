@@ -20,7 +20,7 @@ import {
 import { weekStatuses } from '../program/analytics'
 import { isUntouchedLeftover } from '../program/session'
 import { useStore } from '../store/useStore'
-import { Coach, Modal, muscleColor } from '../ui/components'
+import { Coach, Modal, Overlay, muscleColor } from '../ui/components'
 import { Check, ChevronLeft, Play, Plus, X } from '../ui/icons'
 import type { DayPlan } from '../storage/types'
 
@@ -66,7 +66,7 @@ export function DayPlanView({ weekday }: { weekday: number }) {
       : undefined
 
   return (
-    <div className="overlay">
+    <Overlay label={WEEKDAYS_LONG[weekday]} onBack={closeOverlay}>
       <div className="overlay-head">
         <div className="row" style={{ gap: 10 }}>
           <button className="icon-btn" onClick={closeOverlay} aria-label="back">
@@ -286,7 +286,7 @@ export function DayPlanView({ weekday }: { weekday: number }) {
           />
         </Modal>
       )}
-    </div>
+    </Overlay>
   )
 }
 

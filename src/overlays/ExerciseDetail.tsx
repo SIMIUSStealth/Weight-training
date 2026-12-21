@@ -29,7 +29,7 @@ import {
 import { exerciseSeries, exerciseUsage, formatDay, formatSeconds, relativeDay } from '../program/analytics'
 import { useStore } from '../store/useStore'
 import { LineChart, type TimePoint } from '../ui/charts'
-import { Coach, GuideLink, Modal, MuscleChip, WeightPad } from '../ui/components'
+import { Coach, GuideLink, Modal, MuscleChip, Overlay, WeightPad } from '../ui/components'
 import { Disclosure } from '../ui/Disclosure'
 import {
   effortLabel,
@@ -103,7 +103,7 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
   })()
 
   return (
-    <div className="overlay">
+    <Overlay label={def.name} onBack={closeOverlay}>
       <div className="overlay-head tall-taps">
         <div className="row" style={{ gap: 10 }}>
           <button className="icon-btn" onClick={closeOverlay} aria-label="back">
@@ -444,7 +444,7 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
           </button>
         </Modal>
       )}
-    </div>
+    </Overlay>
   )
 }
 
