@@ -63,6 +63,12 @@ export interface ExerciseLog {
   /** New weight/time after level-up, for the summary screen. */
   newWeightKg?: number
   newSeconds?: number
+  /**
+   * The exercise's progress row just before this session was finished — what
+   * deleting or editing the session puts back. Missing on sessions saved
+   * before this was kept.
+   */
+  before?: ExerciseProgress
 }
 
 /** A personal record set within a session. */
@@ -123,6 +129,11 @@ export interface ExerciseProgress {
   targetSeconds?: number
   /** Set true once the user has confirmed/adjusted the starting weight. */
   startConfirmed?: boolean
+  /**
+   * The finished session that left this row as it is. Missing = set by hand
+   * since, or saved before this was kept: no session can take it back.
+   */
+  setBy?: string
 }
 
 /** A daily body-stats entry — the "raw materials" (Training Spec §1). */

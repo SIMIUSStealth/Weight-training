@@ -229,6 +229,11 @@ Special cases:
   you logged.
 - **Starting loads** self-correct: smash past the top on day one → it climbs
   quickly; can't reach the bottom → drop a rung.
+- **A session deleted or edited afterwards**: a load (or time target) it was the
+  last to set is judged again. Without the level-up the load goes back to where
+  that session started; edited so that it now earns one, it goes up. A later
+  session of the lift, or a load set by hand since, always wins — and sessions
+  saved before the app kept this never move a load.
 
 ---
 

@@ -4,7 +4,7 @@ import { migrateSettings, useStore } from './useStore'
 import { overview } from '../program/analytics'
 import { ROUTINE, defaultWeeklyPlan } from '../program/plan'
 import { loadAll, putPlace } from '../storage/db'
-import type { BackupFile, DayPlan, Settings } from '../storage/types'
+import type { BackupFile, DayPlan, ExerciseLog, Settings } from '../storage/types'
 
 async function flush() {
   // let fire-and-forget IndexedDB writes settle
@@ -738,6 +738,224 @@ describe('store: per-set loads, notes and editing history', () => {
     expect(third.prs).toBeUndefined()
     useStore.getState().deleteSession(second.id)
     expect(useStore.getState().sessions[1].prs?.map((p) => p.kind)).toEqual(['onerm'])
+  })
+})
+
+describe('store: taking a level-up back', () => {
+  beforeEach(resetToPairsWeek)
+
+  const st = () => useStore.getState()
+  const kg = (id: string) => st().progress[id].currentWeightKg
+  /** Train a Monday with these sets and finish it; returns its session. */
+  const train = (lifts: Record<string, number[]>) => {
+    st().startDay(0)
+    for (const [id, values] of Object.entries(lifts)) logAll(id, ...values)
+    st().finishSession()
+    return st().sessions[st().sessions.length - 1]
+  }
+  /** Save the session with one lift's sets redone at these reps (or seconds). */
+  const edit = (id: string, exerciseId: string, values: number[], patch: Partial<ExerciseLog> = {}) => {
+    const session = st().sessions.find((x) => x.id === id)!
+    st().updateSession({
+      ...session,
+      exercises: session.exercises.map((e) =>
+        e.exerciseId === exerciseId
+          ? {
+              ...e,
+              ...patch,
+              sets: values.map((v) =>
+                e.sets[0].seconds != null ? { seconds: v, done: true } : { reps: v, done: true },
+              ),
+            }
+          : e,
+      ),
+    })
+  }
+
+  it('deleting the session puts every load it raised back, on the device too', async () => {
+    const s1 = train({ 'pull-up': [8, 8, 8], 'bench-press': [8, 8, 8], 'back-squat': [8, 7, 6] })
+    expect([kg('pull-up'), kg('bench-press'), kg('back-squat')]).toEqual([-12, 32.5, 40])
+    st().deleteSession(s1.id)
+    expect([kg('pull-up'), kg('bench-press'), kg('back-squat')]).toEqual([-14, 30, 40])
+    await flush()
+    await st().init()
+    expect(st().sessions).toEqual([])
+    expect(st().progress['bench-press']).toEqual({ exerciseId: 'bench-press', currentWeightKg: 30 })
+    expect(kg('pull-up')).toBe(-14)
+  })
+
+  it('an assisted lift can go from bodyweight back to assistance', () => {
+    st().setExerciseWeight('pull-up', -2)
+    const s1 = train({ 'pull-up': [8, 8, 8] })
+    expect(kg('pull-up')).toBe(0)
+    st().deleteSession(s1.id)
+    expect(kg('pull-up')).toBe(-2)
+  })
+
+  it('a load only changed mid-workout goes back too', () => {
+    st().startDay(0)
+    st().setWorkingWeight('bench-press', 40)
+    logAll('bench-press', 6, 6, 5)
+    st().finishSession()
+    expect(kg('bench-press')).toBe(40)
+    st().deleteSession(st().sessions[0].id)
+    expect(kg('bench-press')).toBe(30)
+  })
+
+  it('editing the level-up away takes it back; editing it in again gives it', async () => {
+    const s1 = train({ 'bench-press': [8, 8, 8] })
+    edit(s1.id, 'bench-press', [8, 8, 7])
+    expect(kg('bench-press')).toBe(30)
+    expect(st().sessions[0].exercises[0]).not.toHaveProperty('leveledUp')
+    edit(s1.id, 'bench-press', [8, 8, 8])
+    expect(kg('bench-press')).toBe(32.5)
+    expect(st().sessions[0].exercises[0]).toMatchObject({ leveledUp: true, newWeightKg: 32.5 })
+    await flush()
+    await st().init()
+    expect(kg('bench-press')).toBe(32.5)
+    // Still the session's to take back.
+    st().deleteSession(s1.id)
+    expect(kg('bench-press')).toBe(30)
+  })
+
+  it('editing every set of a lift away takes its level-up back', () => {
+    const s1 = train({ 'bench-press': [8, 8, 8], 'back-squat': [8, 8, 8] })
+    edit(s1.id, 'bench-press', [])
+    expect([kg('bench-press'), kg('back-squat')]).toEqual([30, 42.5])
+  })
+
+  it('an edit that still earns it, or only adds a note, moves nothing', () => {
+    const s1 = train({ 'bench-press': [8, 8, 8] })
+    st().updateSettings({ increments: { barbell: 5 } }) // since then: the step isn't redone
+    edit(s1.id, 'bench-press', [9, 8, 8])
+    st().updateSession({ ...st().sessions[0], notes: 'good' })
+    expect(kg('bench-press')).toBe(32.5)
+    expect(st().sessions[0].exercises[0]).toMatchObject({ leveledUp: true, newWeightKg: 32.5 })
+  })
+
+  it('a later session of the lift decides: editing or deleting the earlier one leaves the load', () => {
+    const s1 = train({ 'bench-press': [8, 8, 8], 'back-squat': [8, 8, 7] })
+    train({ 'bench-press': [6, 6, 5], 'back-squat': [8, 7, 7] })
+    edit(s1.id, 'bench-press', [8, 8, 7])
+    edit(s1.id, 'back-squat', [8, 8, 8])
+    expect([kg('bench-press'), kg('back-squat')]).toEqual([32.5, 40])
+    st().deleteSession(s1.id)
+    expect([kg('bench-press'), kg('back-squat')]).toEqual([32.5, 40])
+  })
+
+  it('a later session without the lift doesn’t decide it', () => {
+    const s1 = train({ 'bench-press': [8, 8, 8] })
+    train({ 'back-squat': [8, 8, 8] })
+    st().deleteSession(s1.id)
+    expect([kg('bench-press'), kg('back-squat')]).toEqual([30, 42.5])
+  })
+
+  it('deleting two level-ups ends at the start load, whichever goes first', () => {
+    for (const order of [[0, 1], [1, 0]]) {
+      const ids = [train({ 'bench-press': [8, 8, 8] }).id, train({ 'bench-press': [8, 8, 8] }).id]
+      expect(kg('bench-press')).toBe(35)
+      st().deleteSession(ids[order[0]])
+      expect(kg('bench-press')).toBe(order[0] === 1 ? 32.5 : 35)
+      st().deleteSession(ids[order[1]])
+      expect(kg('bench-press')).toBe(30)
+    }
+  })
+
+  it('a session re-dated to after it decides the load', () => {
+    const s1 = train({ 'bench-press': [7, 7, 7] })
+    const s2 = train({ 'bench-press': [8, 8, 8] })
+    st().updateSession({ ...s1, completedAt: new Date(Date.now() + 60_000).toISOString() })
+    st().deleteSession(s2.id)
+    expect(kg('bench-press')).toBe(32.5)
+  })
+
+  it('a load set by hand since always wins, even at the same number', () => {
+    const s1 = train({ 'bench-press': [8, 8, 8], 'back-squat': [8, 8, 8] })
+    st().setExerciseWeight('bench-press', 50)
+    st().setExerciseWeight('back-squat', 45)
+    st().setExerciseWeight('back-squat', 42.5) // back where the session left it
+    edit(s1.id, 'bench-press', [8, 8, 7])
+    st().deleteSession(s1.id)
+    expect([kg('bench-press'), kg('back-squat')]).toEqual([50, 42.5])
+  })
+
+  it('leaves loads alone for a session saved before this was kept', async () => {
+    const s1 = train({ 'bench-press': [8, 8, 8] })
+    const file = JSON.parse(JSON.stringify(st().getBackup())) as BackupFile
+    for (const s of file.sessions) for (const e of s.exercises) delete e.before
+    for (const p of file.progress) delete p.setBy
+    await st().importData(file)
+    edit(s1.id, 'bench-press', [8, 8, 7])
+    expect(kg('bench-press')).toBe(32.5)
+    st().deleteSession(s1.id)
+    expect(kg('bench-press')).toBe(32.5)
+    // The next session is kept with its start, old history or not.
+    st().deleteSession(train({ 'bench-press': [8, 8, 8] }).id)
+    expect(kg('bench-press')).toBe(32.5)
+  })
+
+  it('a split workout: each part takes back only its own lifts', () => {
+    st().startDay(0)
+    logAll('bench-press', 8, 8, 8)
+    st().splitSession()
+    logAll('back-squat', 8, 8, 8)
+    st().finishSession()
+    const [a, b] = st().sessions
+    st().deleteSession(a.id)
+    expect([kg('bench-press'), kg('back-squat')]).toEqual([30, 42.5])
+    st().deleteSession(b.id)
+    expect([kg('bench-press'), kg('back-squat')]).toEqual([30, 40])
+  })
+
+  it('the same lift twice in one session is taken back as one', () => {
+    st().startDay(0)
+    const active = st().activeSession!
+    const bench = active.exercises.find((e) => e.exerciseId === 'bench-press')!
+    const at = (weightKg: number, r: number): ExerciseLog => ({
+      ...bench,
+      weightKg,
+      sets: Array.from({ length: 3 }, () => ({ reps: r, done: true })),
+    })
+    useStore.setState({ activeSession: { ...active, exercises: [at(30, 8), at(32.5, 8)] } })
+    st().finishSession()
+    expect(kg('bench-press')).toBe(35)
+    // The second round falls short: the first still earned its step.
+    const s1 = st().sessions[0]
+    const [first, second] = s1.exercises
+    st().updateSession({ ...s1, exercises: [first, { ...second, sets: at(32.5, 7).sets }] })
+    expect(kg('bench-press')).toBe(32.5)
+    expect(st().sessions[0].exercises.map((e) => e.leveledUp)).toEqual([true, undefined])
+    st().deleteSession(s1.id)
+    expect(kg('bench-press')).toBe(30)
+  })
+
+  it('timed lifts: a hold target and a kettlebell go back and up again', () => {
+    st().toggleDayBlock(0, 'kb-core')
+    st().startDay(0)
+    for (const i of [0, 1, 2]) {
+      logSet('kb-swing', i, 30, true)
+      logSet('plank', i, 30, true)
+    }
+    st().finishSession()
+    const id = st().sessions[0].id
+    expect([kg('kb-swing'), st().progress['plank'].targetSeconds]).toEqual([18, 40])
+    edit(id, 'plank', [30, 30, 25])
+    expect([kg('kb-swing'), st().progress['plank'].targetSeconds]).toEqual([18, 30])
+    edit(id, 'plank', [30, 30, 30])
+    expect(st().progress['plank'].targetSeconds).toBe(40)
+    st().deleteSession(id)
+    expect([kg('kb-swing'), st().progress['plank'].targetSeconds]).toEqual([16, 30])
+  })
+
+  it('survives a backup: exported, imported, then deleted', async () => {
+    const s1 = train({ 'bench-press': [8, 8, 8] })
+    const file = JSON.parse(JSON.stringify(st().getBackup())) as BackupFile
+    await st().resetEverything()
+    await st().importData(file)
+    expect(st().getBackup().sessions).toEqual(file.sessions)
+    expect(kg('bench-press')).toBe(32.5)
+    st().deleteSession(s1.id)
+    expect(kg('bench-press')).toBe(30)
   })
 })
 

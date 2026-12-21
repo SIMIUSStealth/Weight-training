@@ -6,9 +6,10 @@ import {
   moveSessionToDay,
   sessionDurationMin,
 } from '../program/history'
-import { formatLoad, formatLoadShort } from '../program/ladder'
+import { formatLoad, formatLoadShort, resolveIncrements } from '../program/ladder'
 import { sessionTitle } from '../program/plan'
 import { MAX_SETS, isLoaded } from '../program/progression'
+import { loadChanges, reviseSession, tidySession } from '../program/revise'
 import { formatSeconds } from '../program/analytics'
 import { sessionVolumeKg, setKg } from '../program/sets'
 import { useStore } from '../store/useStore'
@@ -25,14 +26,22 @@ function setLabel(def: ExerciseDef, log: ExerciseLog, s: SetLog): string {
     : value
 }
 
+/** Saved from the bottom of a long edit, the note at the top still has to be seen. */
+const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'center' })
+
 export function SessionDetail({ sessionId }: { sessionId: string }) {
-  const session = useStore((s) => s.sessions.find((x) => x.id === sessionId))
+  const sessions = useStore((s) => s.sessions)
+  const progress = useStore((s) => s.progress)
+  const increments = useStore((s) => s.settings.increments)
+  const session = sessions.find((x) => x.id === sessionId)
   const deleteSession = useStore((s) => s.deleteSession)
   const updateSession = useStore((s) => s.updateSession)
   const closeOverlay = useStore((s) => s.closeOverlay)
   const [confirm, setConfirm] = useState(false)
   // The copy being edited (null = just viewing).
   const [draft, setDraft] = useState<SessionLog | null>(null)
+  // The loads the last edit moved, in words.
+  const [moved, setMoved] = useState('')
   // Which load the keypad is typing: an exercise's, or one of its sets'.
   const [pad, setPad] = useState<{ ex: number; set: number | null } | null>(null)
 
@@ -74,7 +83,20 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
   const removeSet = (ex: number, set: number) =>
     patchExercise(ex, (log) => ({ ...log, sets: log.sets.filter((_, j) => j !== set) }))
 
-  const startEdit = () =>
+  /** What saving this edit (null = deleting the session) does to the loads. */
+  const movesWith = (edited: SessionLog | null) => {
+    const { rows } = reviseSession(
+      session.id,
+      edited && tidySession(edited),
+      sessions,
+      progress,
+      resolveIncrements(increments),
+    )
+    return loadChanges(rows, progress, !!edited)
+  }
+
+  const startEdit = () => {
+    setMoved('')
     // Only the logged sets are worth editing; unticked leftovers are dropped.
     setDraft({
       ...session,
@@ -82,12 +104,15 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
         .map((e) => ({ ...e, sets: e.sets.filter((s) => s.done) }))
         .filter((e) => e.sets.length > 0),
     })
+  }
   const save = () => {
     if (!draft) return
     setDraft(null)
     // Every set removed: that's deleting the session — ask, as for a delete.
-    if (draft.exercises.some((e) => e.sets.length > 0)) updateSession(draft)
-    else setConfirm(true)
+    if (draft.exercises.some((e) => e.sets.length > 0)) {
+      setMoved(movesWith(draft))
+      updateSession(draft)
+    } else setConfirm(true)
   }
 
   const performed = shown.exercises.filter((e) => e.sets.some((s) => s.done))
@@ -165,6 +190,16 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
           </div>
         ) : (
           <>
+            {moved && (
+              <div
+                ref={intoView}
+                className="coach coach-info"
+                role="status"
+                style={{ marginBottom: 12 }}
+              >
+                {moved}
+              </div>
+            )}
             <div className="recap" style={{ margin: '0 0 14px', paddingTop: 0, borderTop: 0 }}>
               <div>
                 <div className="num">{duration != null ? duration : '—'}</div>
@@ -335,7 +370,8 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
 
         {draft && (
           <div className="tiny faint" style={{ textAlign: 'center', marginTop: 6 }}>
-            Saving re-checks your personal records. Current loads stay as they are.
+            Saving re-checks your personal records.{' '}
+            {movesWith(draft) || 'Current loads stay as they are.'}
           </div>
         )}
       </div>
@@ -358,8 +394,8 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
       {confirm && (
         <Modal title="Delete this session?" onClose={() => setConfirm(false)}>
           <p className="small muted" style={{ marginTop: 0 }}>
-            This removes the session from your history. It won&rsquo;t change your
-            current weights.
+            This removes the session from your history.{' '}
+            {movesWith(null) || 'It won’t change your current weights.'}
           </p>
           <button
             className="btn btn-danger btn-block"

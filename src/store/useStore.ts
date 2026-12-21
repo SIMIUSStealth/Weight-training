@@ -25,13 +25,13 @@ import {
 import { formatLoad, resolveIncrements, type Increments } from '../program/ladder'
 import {
   MAX_SETS,
-  applyProgression,
   assessStartWeight,
   defaultProgress,
   startingSets,
   type StartAssessment,
 } from '../program/progression'
 import { detectPRs, restampPRs } from '../program/records'
+import { judgeLog, reviseSession, tidySession } from '../program/revise'
 import { isUntouchedLeftover, placeFor, shouldReopen } from '../program/session'
 import { normalizeLoads } from '../program/sets'
 import { formatSeconds } from '../program/analytics'
@@ -202,10 +202,12 @@ interface StoreState {
 
   // settings + data
   updateSettings: (patch: Partial<Settings>) => void
+  /** Delete a session, with the loads only it had set (see reviseSession). */
   deleteSession: (id: string) => void
   /**
-   * Save an edited past session (reps, loads, notes, date). Current loads are
-   * left alone; personal-record stamps are re-derived across the whole log.
+   * Save an edited past session (reps, loads, notes, date). A load it was the
+   * last to set is judged again (see reviseSession); personal-record stamps
+   * are re-derived across the whole log.
    */
   updateSession: (session: SessionLog) => void
   dismissSaveError: () => void
@@ -418,8 +420,9 @@ function commitActive(
     // A session from before an exercise had a progress row (e.g. imported)
     // commits against its defaults.
     const before = newProgress[log.exerciseId] ?? defaultProgress(def)
-    const res = applyProgression(def, before, log, increments)
-    newProgress[log.exerciseId] = res.progress
+    const { log: judged, row, res } = judgeLog(log, before, active.id, increments)
+    newProgress[log.exerciseId] = row
+    committedExercises.push(judged)
 
     const nudge = assessStartWeight(def, log, hadPrior)
     if (nudge) startNudges.push({ exerciseId: log.exerciseId, kind: nudge })
@@ -440,14 +443,6 @@ function commitActive(
           to: formatLoad(def.equipment, res.newWeightKg ?? before.currentWeightKg),
         })
       }
-      committedExercises.push({
-        ...log,
-        leveledUp: true,
-        newWeightKg: res.newWeightKg,
-        newSeconds: res.newSeconds,
-      })
-    } else {
-      committedExercises.push(log)
     }
   }
 
@@ -459,6 +454,25 @@ function commitActive(
     setsLogged,
     failureSets,
   }
+}
+
+/**
+ * Delete (`edited` = null) or replace a finished session, and save all that
+ * follows from it: loads, and records it held that may now belong to a later one.
+ */
+function revise(id: string, edited: SessionLog | null): void {
+  const { sessions, progress, settings } = useStore.getState()
+  const increments = resolveIncrements(settings.increments)
+  const { sessions: revised, rows } = reviseSession(id, edited, sessions, progress, increments)
+  const restamped = new Map(restampPRs(revised).map((s) => [s.id, s]))
+  const next = revised.map((s) => restamped.get(s.id) ?? s)
+  const untouched = new Set(sessions)
+  for (const s of next) if (!untouched.has(s)) save(putSession(s))
+  if (rows.length) save(putProgress(rows))
+  useStore.setState({
+    sessions: next,
+    progress: { ...progress, ...Object.fromEntries(rows.map((r) => [r.exerciseId, r])) },
+  })
 }
 
 function durationMinutes(startedAt: string, completedAt: string): number {
@@ -1000,8 +1014,8 @@ export const useStore = create<StoreState>((set, get) => ({
 
   setExerciseWeight: (exerciseId, weightKg) => {
     const progress = { ...get().progress }
-    const cur = progress[exerciseId]
-    if (!cur) return
+    if (!progress[exerciseId]) return
+    const { setBy: _by, ...cur } = progress[exerciseId] // yours now, not a session's
     const next = { ...cur, currentWeightKg: weightKg }
     progress[exerciseId] = next
     save(putProgress([next]))
@@ -1010,8 +1024,8 @@ export const useStore = create<StoreState>((set, get) => ({
 
   setTimeTarget: (exerciseId, seconds) => {
     const progress = { ...get().progress }
-    const cur = progress[exerciseId]
-    if (!cur) return
+    if (!progress[exerciseId]) return
+    const { setBy: _by, ...cur } = progress[exerciseId]
     const next = { ...cur, targetSeconds: Math.max(0, seconds) }
     progress[exerciseId] = next
     save(putProgress([next]))
@@ -1040,33 +1054,13 @@ export const useStore = create<StoreState>((set, get) => ({
 
   deleteSession: (id) => {
     save(dbDeleteSession(id))
-    const left = get().sessions.filter((s) => s.id !== id)
-    // A record the deleted session held may now belong to a later one.
-    const restamped = restampPRs(left)
-    for (const s of restamped) save(putSession(s))
-    const byId = new Map(restamped.map((s) => [s.id, s]))
-    set({ sessions: left.map((s) => byId.get(s.id) ?? s), overlay: null })
+    revise(id, null)
+    set({ overlay: null })
   },
 
   updateSession: (session) => {
     if (!session.completedAt || !get().sessions.some((s) => s.id === session.id)) return
-    const edited: SessionLog = {
-      ...session,
-      exercises: session.exercises
-        .filter((e) => e.sets.some((s) => s.done))
-        .map((e) => {
-          const { note, ...rest } = normalizeLoads(e)
-          return note?.trim() ? { ...rest, note: note.trim() } : rest
-        }),
-      notes: session.notes?.trim() || undefined,
-    }
-    const swapped = get().sessions.map((s) => (s.id === edited.id ? edited : s))
-    const restamped = restampPRs(swapped)
-    const byId = new Map(restamped.map((s) => [s.id, s]))
-    const sessions = swapped.map((s) => byId.get(s.id) ?? s)
-    save(putSession(byId.get(edited.id) ?? edited))
-    for (const s of restamped) if (s.id !== edited.id) save(putSession(s))
-    set({ sessions })
+    revise(session.id, tidySession(session))
   },
 
   dismissSaveError: () => set({ saveError: null }),
