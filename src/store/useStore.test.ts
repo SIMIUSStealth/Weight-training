@@ -1,7 +1,8 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { migrateSettings, useStore } from './useStore'
-import { overview } from '../program/analytics'
+import { overview, startOfWeek } from '../program/analytics'
+import { consistency } from '../program/metrics'
 import { ROUTINE, defaultWeeklyPlan } from '../program/plan'
 import { loadAll, putPlace } from '../storage/db'
 import type { BackupFile, DayPlan, ExerciseLog, Settings } from '../storage/types'
@@ -50,6 +51,31 @@ const MONDAY = [
   'pallof-press',
   'back-extension',
 ]
+
+describe('store: editing the weekly plan', () => {
+  it('keeps the goal past weeks had, so the streak survives', async () => {
+    await resetToPairsWeek()
+    const st = useStore.getState
+    const plan = pairsWeek().map((_, i): DayPlan => (i < 2 ? { blocks: ['pair-1'] } : { blocks: [] }))
+    st().updateSettings({ weeklyPlan: plan }) // two days: goal 2
+    const monday = startOfWeek(new Date())
+    const sessions = Array.from({ length: 10 }, (_, w) =>
+      [0, 2].map((d) => {
+        const iso = new Date(
+          monday.getFullYear(), monday.getMonth(), monday.getDate() - 7 * (w + 1) + d, 18,
+        ).toISOString()
+        return { id: `${w}-${d}`, startedAt: iso, completedAt: iso, exercises: [] }
+      }),
+    ).flat()
+    expect(consistency({ ...st().settings, weeklyGoals: undefined }, sessions).streak).toBe(10)
+    st().updateSettings({ weeklyPlan: plan.map((d, i) => (i < 5 ? { blocks: ['pair-1'] } : d)) })
+    expect(consistency(st().settings, sessions)).toMatchObject({ goal: 5, streak: 10 })
+    // Other settings leave the goals alone.
+    const goals = st().settings.weeklyGoals
+    st().updateSettings({ restSeconds: 60 })
+    expect(st().settings.weeklyGoals).toBe(goals)
+  })
+})
 
 describe('store: full workout → progression → persistence', () => {
   beforeEach(resetToPairsWeek)

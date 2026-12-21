@@ -2,7 +2,7 @@
 // Pure functions; date-dependent ones accept `now` so tests are deterministic.
 
 import { effectiveDef, getExercise, MUSCLE_ORDER, type Muscle } from './exercises'
-import { consistency, MUSCLE_GROUPS, type MuscleGroup } from './metrics'
+import { choseGoal, consistency, MUSCLE_GROUPS, type MuscleGroup } from './metrics'
 import { muscleShares } from './muscle-map'
 import { mondayIndex, planSlotFor, trainingDayCount, WEEKDAYS_LONG } from './plan'
 import { incrementsFor, type StepSettings } from './ladder'
@@ -276,7 +276,7 @@ export function urgencies(
 
   // Can the week's goal still be met, one workout a day? Nothing to say to
   // someone who hasn't started.
-  if (last && (trainingDayCount(plan) > 0 || weeklyGoals?.length)) {
+  if (last && (trainingDayCount(plan) > 0 || choseGoal(weeklyGoals))) {
     const { goal, thisWeek } = consistency(
       { ...DEFAULT_SETTINGS, weeklyPlan: plan, weeklyGoals },
       sessions,

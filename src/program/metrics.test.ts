@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ALL_EXERCISES, effectiveDef, getExercise } from './exercises'
 import { incrementsFor } from './ladder'
 import {
   consistency,
   goalForWeek,
   liftStatus,
+  goalsAfterPlanEdit,
   liftStatusFor,
   MUSCLE_GROUPS,
   muscleWork,
@@ -26,6 +27,9 @@ import {
 
 // Everything is in local time, so the suite holds in any time zone.
 const NOW = new Date(2026, 11, 23, 12) // Wed 23 Dec 2026
+// The app has no Node types; the tests run in Node.
+declare const process: { env: Record<string, string | undefined> }
+
 const ago = (days: number, hour = 18) => new Date(2026, 11, 23 - days, hour)
 
 let n = 0
@@ -567,14 +571,61 @@ describe('consistency', () => {
     })
   })
 
-  it('keeps a streak across both clock changes', () => {
-    // Mon 00:05 and Sun 23:55, every week of the year, wherever the tests run.
-    const year = Array.from({ length: 50 }, (_, i) => [
-      w(new Date(2026, 0, 5 + 7 * i, 0, 5)),
-      w(new Date(2026, 0, 11 + 7 * i, 23, 55)),
-    ]).flat()
-    const c = consistency(settings, year, new Date(2026, 0, 11 + 7 * 49, 23, 59))
-    expect(c).toMatchObject({ streak: 50, best: 50, average: 2, thisWeek: 2 })
-    expect(new Set(c.weeks.map((x) => x.weekStart)).size).toBe(8)
+  it('a plan edit leaves past weeks on the goal they had', () => {
+    const pairs = (days: number): Settings => ({
+      ...settings,
+      weeklyPlan: Array.from({ length: 7 }, (_, i): DayPlan => ({ blocks: i < days ? ['pair-1'] : [] })),
+    })
+    /** Settings after swapping one plan for another. */
+    const edit = (from: Settings, to: Settings, now = NOW): Settings => {
+      const next = { ...from, weeklyPlan: to.weeklyPlan }
+      return { ...next, weeklyGoals: goalsAfterPlanEdit(from, next, now) }
+    }
+    const log = Array.from({ length: 11 }, (_, i) => monWed(i)).flat()
+    const two = pairs(2)
+    expect(consistency(two, log, NOW)).toMatchObject({ goal: 2, streak: 11 })
+    const four = edit(two, pairs(4))
+    expect(consistency(four, log, NOW)).toMatchObject({ goal: 4, streak: 10, best: 10 })
+    // Changed back the same week: as if nothing happened.
+    expect(consistency(edit(four, two), log, NOW)).toMatchObject({ goal: 2, streak: 11 })
+    // Changed again in a later week: that week on, only.
+    const later = edit(four, pairs(3), new Date(2026, 11, 30, 12))
+    const on = (day: number) => goalForWeek(later, new Date(2026, 11, day, 12))
+    expect([on(14), on(23), on(30)]).toEqual([2, 4, 3])
+
+    // The same default: nothing to record.
+    expect(edit(two, pairs(2)).weeklyGoals).toBeUndefined()
+    // A goal set by hand stays in force; the weeks before it keep the default.
+    const own = { ...two, weeklyGoals: [{ from: '2026-12-14', goal: 3 }] }
+    const kept = edit(own, pairs(4))
+    const keptOn = (day: number, m = 11) => goalForWeek(kept, new Date(2026, m, day, 12))
+    expect([keptOn(1), keptOn(14), keptOn(23), keptOn(5, 12)]).toEqual([2, 3, 3, 3])
   })
 })
+
+// Clocks go forward and back in these; in UTC, where CI runs, they never do.
+for (const zone of ['America/New_York', 'Pacific/Auckland']) {
+  describe(`consistency across a year of ${zone}`, () => {
+    const before = process.env.TZ
+    beforeAll(() => {
+      process.env.TZ = zone
+    })
+    afterAll(() => {
+      if (before === undefined) delete process.env.TZ
+      else process.env.TZ = before
+    })
+
+    it('keeps a streak across both clock changes', () => {
+      const offsets = new Set([0, 6].map((m) => new Date(2026, m, 1).getTimezoneOffset()))
+      expect(offsets.size).toBe(2)
+      // Mon 00:05 and Sun 23:55, every week of the year.
+      const year = Array.from({ length: 50 }, (_, i) => [
+        sess(new Date(2026, 0, 5 + 7 * i, 0, 5), []),
+        sess(new Date(2026, 0, 11 + 7 * i, 23, 55), []),
+      ]).flat()
+      const c = consistency(DEFAULT_SETTINGS, year, new Date(2026, 0, 11 + 7 * 49, 23, 59))
+      expect(c).toMatchObject({ streak: 50, best: 50, average: 2, thisWeek: 2 })
+      expect(new Set(c.weeks.map((x) => x.weekStart)).size).toBe(8)
+    })
+  })
+}

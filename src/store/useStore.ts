@@ -23,6 +23,7 @@ import {
   type DayEntry,
 } from '../program/plan'
 import { formatLoad } from '../program/ladder'
+import { goalsAfterPlanEdit } from '../program/metrics'
 import {
   MAX_SETS,
   assessStartWeight,
@@ -1046,7 +1047,10 @@ export const useStore = create<StoreState>((set, get) => ({
   },
 
   updateSettings: (patch) => {
-    const settings = { ...get().settings, ...patch }
+    const before = get().settings
+    const settings = { ...before, ...patch }
+    // A new plan can mean a new default goal; past weeks keep the one they had.
+    if (patch.weeklyPlan) settings.weeklyGoals = goalsAfterPlanEdit(before, settings)
     save(putSettings(settings))
     set({ settings })
   },

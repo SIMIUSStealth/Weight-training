@@ -579,19 +579,66 @@ function defaultGoal(settings: Settings): number {
   return Math.max(1, trainingDayCount(plan))
 }
 
-/** Workouts-per-week goal in force for the week starting at `weekStart`. */
-export function goalForWeek(settings: Settings, weekStart: Date): number {
+/**
+ * An entry of Settings.weeklyGoals. `byPlan`: not chosen by hand but the plan's
+ * default when the plan was edited, so the next edit may move it again.
+ */
+interface GoalEntry {
+  from: string
+  goal: number
+  byPlan?: true
+}
+
+/** The entry in force for a week (none = the default goal). */
+function goalEntry(goals: GoalEntry[] | undefined, weekStart: Date): GoalEntry | undefined {
   const week = startOfWeek(weekStart).getTime()
   let from = -Infinity
-  let goal: number | undefined
-  for (const g of settings.weeklyGoals ?? []) {
+  let entry: GoalEntry | undefined
+  for (const g of goals ?? []) {
     const since = startOfWeek(parseDay(g.from)).getTime()
     if (since <= week && since >= from && g.goal >= 1) {
       from = since
-      goal = g.goal
+      entry = g
     }
   }
-  return goal ?? defaultGoal(settings)
+  return entry
+}
+
+/** Workouts-per-week goal in force for the week starting at `weekStart`. */
+export function goalForWeek(settings: Settings, weekStart: Date): number {
+  return goalEntry(settings.weeklyGoals, weekStart)?.goal ?? defaultGoal(settings)
+}
+
+/** Whether the lifter chose a goal, rather than the plan setting it. */
+export function choseGoal(goals: Settings['weeklyGoals']): boolean {
+  return !!goals?.some((g: GoalEntry) => !g.byPlan && g.from !== ALWAYS)
+}
+
+/** Before any workout: an entry from here covers every week without another. */
+const ALWAYS = '1970-01-01'
+
+/**
+ * `weeklyGoals` after a plan edit from `before` to `after`. A new default goal
+ * starts this week, and the weeks that ran on the old one keep it; a goal set
+ * by hand stays in force.
+ */
+export function goalsAfterPlanEdit(
+  before: Settings,
+  after: Settings,
+  now: Date = new Date(),
+): GoalEntry[] | undefined {
+  const was = defaultGoal(before)
+  const goal = defaultGoal(after)
+  if (was === goal) return after.weeklyGoals
+  const thisStart = startOfWeek(now)
+  const goals: GoalEntry[] = [...(after.weeklyGoals ?? [])]
+  const current = goalEntry(goals, thisStart)
+  if (!goalEntry(goals, parseDay(ALWAYS))) goals.unshift({ from: ALWAYS, goal: was })
+  if (current && !current.byPlan) return goals
+  return [
+    ...goals.filter((g) => startOfWeek(parseDay(g.from)) < thisStart),
+    { from: localDateKey(thisStart), goal, byPlan: true },
+  ]
 }
 
 /** `weeklyGoals` after choosing `goal` from the current week on. */
