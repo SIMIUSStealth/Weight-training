@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { migrateSettings, useStore } from './useStore'
 import { overview } from '../program/analytics'
 import { ROUTINE, defaultWeeklyPlan } from '../program/plan'
+import { loadAll, putPlace } from '../storage/db'
 import type { BackupFile, DayPlan, Settings } from '../storage/types'
 
 async function flush() {
@@ -425,12 +426,33 @@ describe('store: editing a workout in progress', () => {
     expect(useStore.getState().settings.program?.bench).toBeUndefined() // plan untouched
   })
 
-  it('never swaps away an exercise with logged sets, or into a duplicate', () => {
+  it('swapping after a logged set keeps it and moves only the sets left', () => {
     const s = useStore.getState()
     s.startDay(0)
     logSet('bench-press', 0, 6)
     s.swapInSession('bench-press', 'db-bench-press')
-    expect(ids()).toContain('bench-press')
+    const [bench, db] = useStore.getState().activeSession!.exercises.slice(2)
+    expect(bench).toMatchObject({ exerciseId: 'bench-press', sets: [{ reps: 6, done: true }] })
+    expect(db.exerciseId).toBe('db-bench-press')
+    expect(db.slot).toBe(bench.slot)
+    expect(db.sets).toEqual([{ done: false }, { done: false }])
+    expect(useStore.getState().place!.exerciseId).toBe('db-bench-press')
+    // both are saved, and one set is no level-up
+    logAll('db-bench-press', 8, 8)
+    s.finishSession()
+    expect(useStore.getState().sessions[0].exercises.map((e) => e.exerciseId)).toEqual([
+      'bench-press',
+      'db-bench-press',
+    ])
+    expect(useStore.getState().progress['bench-press'].currentWeightKg).toBe(30)
+  })
+
+  it('never swaps a finished exercise, or into a duplicate', () => {
+    const s = useStore.getState()
+    s.startDay(0)
+    logAll('bench-press', 6, 6, 6)
+    s.swapInSession('bench-press', 'db-bench-press')
+    expect(ids()).not.toContain('db-bench-press')
     s.swapInSession('back-squat', 'bench-press') // already in the workout
     expect(ids()).toContain('back-squat')
   })
@@ -765,5 +787,154 @@ describe('store: a workout left open', () => {
       '2026-11-09T18:50:00.000Z',
       undefined,
     ])
+  })
+})
+
+describe('store: keeping your place', () => {
+  beforeEach(async () => {
+    await resetToPairsWeek()
+    await flush()
+  })
+
+  /** What a cold start finds on the device. */
+  async function relaunch() {
+    await flush()
+    useStore.setState({ activeSession: null, place: null, overlay: null })
+    await useStore.getState().init()
+    return useStore.getState()
+  }
+
+  it('comes back to the same exercise and rest after a relaunch', async () => {
+    const s = useStore.getState()
+    s.startDay(0)
+    logSet('pull-up', 0, 6)
+    s.goToExercise('bench-press')
+    const end = Date.now() + 90_000
+    s.setRestEnd(end)
+    const after = await relaunch()
+    expect(after.place).toEqual({
+      sessionId: after.activeSession!.id,
+      exerciseId: 'bench-press',
+      restEndsAt: end,
+    })
+    expect(after.overlay).toEqual({ name: 'workout' }) // a set was just logged
+  })
+
+  it('stays on Today when nothing was logged, or not lately', async () => {
+    useStore.getState().startDay(0)
+    expect((await relaunch()).overlay).toBeNull()
+    logSet('pull-up', 0, 6)
+    const old = new Date(Date.now() - 46 * 60_000).toISOString()
+    useStore.getState().updateSet('pull-up', 0, { at: old })
+    expect((await relaunch()).overlay).toBeNull()
+  })
+
+  it('ignores a place that belongs to another workout', async () => {
+    useStore.getState().startDay(0)
+    await flush()
+    await putPlace({ sessionId: 'another', exerciseId: 'bench-press', restEndsAt: 1 })
+    expect((await relaunch()).place).toBeNull()
+    expect((await loadAll()).place).toBeNull() // and forgets it
+  })
+
+  it('is cleared on finish, split, discard, import and reset, and never backed up', async () => {
+    const s = useStore.getState()
+    const start = () => {
+      s.startDay(0)
+      logSet('pull-up', 0, 6)
+      s.setRestEnd(Date.now() + 90_000)
+    }
+    const gone = async () => {
+      expect(useStore.getState().place).toBeNull()
+      await flush()
+      expect((await loadAll()).place).toBeNull()
+    }
+    start()
+    expect(JSON.stringify(s.getBackup())).not.toContain('restEndsAt')
+    s.finishSession()
+    await gone()
+    start()
+    s.splitSession()
+    await gone()
+    s.cancelSession()
+    start()
+    s.cancelSession()
+    await gone()
+    start()
+    await s.importData(s.getBackup())
+    await gone()
+    start()
+    await s.resetEverything()
+    await gone()
+  })
+
+  it('un-ticking the set that started the rest stops it, and drops its effort', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const s = useStore.getState()
+    const rest = () => useStore.getState().place!.restEndsAt
+    s.startDay(0)
+    logSet('pull-up', 0, 6)
+    vi.advanceTimersByTime(60_000)
+    s.updateSet('pull-up', 1, { reps: 6, rir: 0, done: true })
+    s.setRestEnd(Date.now() + 90_000)
+    s.updateSet('pull-up', 0, { done: false }) // an earlier set: the rest goes on
+    expect(rest()).not.toBeNull()
+    s.updateSet('pull-up', 1, { done: false })
+    expect(rest()).toBeNull()
+    expect(useStore.getState().activeSession!.exercises[0].sets[1]).toEqual({
+      reps: 6,
+      done: false,
+    })
+    vi.useRealTimers()
+  })
+
+  it('removing the exercise you are on moves to its neighbour', () => {
+    const s = useStore.getState()
+    s.startDay(0)
+    s.goToExercise('back-squat')
+    s.removeFromSession('pull-up')
+    expect(useStore.getState().place!.exerciseId).toBe('back-squat')
+    s.removeFromSession('back-squat')
+    expect(useStore.getState().place!.exerciseId).toBe('bench-press')
+    s.goToExercise('back-extension')
+    s.removeFromSession('back-extension')
+    expect(useStore.getState().place!.exerciseId).toBe('pallof-press')
+  })
+})
+
+describe('store: starting over a split leftover', () => {
+  beforeEach(resetToPairsWeek)
+
+  const split = () => {
+    const s = useStore.getState()
+    s.startDay(0)
+    logSet('pull-up', 0, 6)
+    s.splitSession()
+    return useStore.getState().activeSession!
+  }
+
+  it('replaces it only while it is untouched', () => {
+    const leftover = split()
+    logSet('bench-press', 0, 6)
+    useStore.getState().startDay(2)
+    expect(useStore.getState().activeSession!.id).toBe(leftover.id) // a set is logged: kept
+
+    useStore.getState().updateSet('bench-press', 0, { done: false })
+    useStore.getState().startDay(2)
+    expect(useStore.getState().activeSession).toMatchObject({ weekday: 2, part: 1 })
+    expect(useStore.getState().sessions).toHaveLength(1) // part 1 is still saved
+  })
+
+  it('never replaces a first part, even with nothing logged', () => {
+    useStore.getState().startDay(0)
+    const { id } = useStore.getState().activeSession!
+    useStore.getState().startDay(2)
+    expect(useStore.getState().activeSession!.id).toBe(id)
+  })
+
+  it('a rest day leaves the leftover alone', () => {
+    const leftover = split()
+    useStore.getState().startDay(6)
+    expect(useStore.getState().activeSession!.id).toBe(leftover.id)
   })
 })

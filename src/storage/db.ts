@@ -11,6 +11,7 @@ import {
   type ExerciseProgress,
   type SessionLog,
   type Settings,
+  type WorkoutPlace,
 } from './types'
 
 interface IronLadderDB extends DBSchema {
@@ -69,6 +70,7 @@ export interface AppData {
   bodyStats: BodyStat[]
   settings: Settings
   activeSession: SessionLog | null
+  place: WorkoutPlace | null
 }
 
 /** Load everything, seeding fresh state on first run. */
@@ -82,6 +84,7 @@ export async function loadAll(): Promise<AppData> {
   let settings = (await db.get('meta', 'settings')) as Settings | undefined
   const activeSession =
     ((await db.get('meta', 'activeSession')) as SessionLog | undefined) ?? null
+  const place = ((await db.get('meta', 'workoutPlace')) as WorkoutPlace | undefined) ?? null
 
   // First run: seed per-exercise progression and default settings.
   if (progress.length === 0) {
@@ -95,7 +98,7 @@ export async function loadAll(): Promise<AppData> {
     await db.put('meta', settings, 'settings')
   }
 
-  return { sessions, progress, bodyStats, settings, activeSession }
+  return { sessions, progress, bodyStats, settings, activeSession, place }
 }
 
 export async function putSession(session: SessionLog): Promise<void> {
@@ -136,11 +139,16 @@ export async function putActiveSession(session: SessionLog | null): Promise<void
   else await db.delete('meta', 'activeSession')
 }
 
+export async function putPlace(place: WorkoutPlace | null): Promise<void> {
+  const db = await getDB()
+  if (place) await db.put('meta', place, 'workoutPlace')
+  else await db.delete('meta', 'workoutPlace')
+}
+
 // ---------- backup / restore ----------
 
-export async function importBackup(file: BackupFile): Promise<void> {
-  // Validate the whole payload BEFORE touching the database — a malformed
-  // file must never be able to wipe existing data.
+/** Throw, saying why, unless `file` is a complete backup. */
+export function checkBackup(file: BackupFile): void {
   if (!file || file.app !== 'iron-ladder') {
     throw new Error('Not an Iron Ladder backup file.')
   }
@@ -153,6 +161,12 @@ export async function importBackup(file: BackupFile): Promise<void> {
   ) {
     throw new Error('Backup file is incomplete or corrupted — nothing was changed.')
   }
+}
+
+export async function importBackup(file: BackupFile): Promise<void> {
+  // Validate the whole payload BEFORE touching the database — a malformed
+  // file must never be able to wipe existing data.
+  checkBackup(file)
   const db = await getDB()
   // Replace everything wholesale, atomically: any failure aborts the
   // transaction and rolls the clears back.
@@ -173,6 +187,7 @@ export async function importBackup(file: BackupFile): Promise<void> {
       tx.objectStore('meta').put(file.settings, 'settings'),
     ])
     await tx.objectStore('meta').delete('activeSession')
+    await tx.objectStore('meta').delete('workoutPlace')
     await tx.done
   } catch (err) {
     try {
