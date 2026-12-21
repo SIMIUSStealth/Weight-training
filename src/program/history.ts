@@ -80,11 +80,13 @@ export function calendarWeeks(year: number, month: number): (number | null)[][] 
 /**
  * The session moved to another local day (YYYY-MM-DD), same time of day: its
  * start, its end and its sets' time stamps all shift together. Unchanged for
- * a malformed date or a session not yet finished.
+ * a malformed date, one after today, a half-typed year ("0002-11-09"), or a
+ * session not yet finished.
  */
-export function moveSessionToDay(session: SessionLog, day: string): SessionLog {
+export function moveSessionToDay(session: SessionLog, day: string, now = new Date()): SessionLog {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day)
   if (!m || !session.completedAt) return session
+  if (day > localDateKey(now) || Number(m[1]) < 2000) return session
   const end = new Date(session.completedAt)
   const moved = new Date(end)
   moved.setFullYear(Number(m[1]), Number(m[2]) - 1, Number(m[3]))

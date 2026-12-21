@@ -42,6 +42,9 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
   const [draft, setDraft] = useState<SessionLog | null>(null)
   // The loads the last edit moved, in words.
   const [moved, setMoved] = useState('')
+  // The date field while it's being typed in: it passes through other real days
+  // on the way, so it only moves the draft once left (or saved).
+  const [typedDay, setTypedDay] = useState<string | null>(null)
   // Which load the keypad is typing: an exercise's, or one of its sets'.
   const [pad, setPad] = useState<{ ex: number; set: number | null } | null>(null)
 
@@ -57,7 +60,8 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
     )
   }
 
-  const shown = draft ?? session
+  const edited = draft && typedDay ? moveSessionToDay(draft, typedDay) : draft
+  const shown = edited ?? session
   const when = new Date(shown.completedAt ?? shown.startedAt)
   const setsDone = shown.exercises.reduce((n, e) => n + e.sets.filter((s) => s.done).length, 0)
   const duration = sessionDurationMin(shown)
@@ -97,6 +101,7 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
 
   const startEdit = () => {
     setMoved('')
+    setTypedDay(null)
     // Only the logged sets are worth editing; unticked leftovers are dropped.
     setDraft({
       ...session,
@@ -106,12 +111,12 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
     })
   }
   const save = () => {
-    if (!draft) return
+    if (!edited) return
     setDraft(null)
     // Every set removed: that's deleting the session — ask, as for a delete.
-    if (draft.exercises.some((e) => e.sets.length > 0)) {
-      setMoved(movesWith(draft))
-      updateSession(draft)
+    if (edited.exercises.some((e) => e.sets.length > 0)) {
+      setMoved(movesWith(edited))
+      updateSession(edited)
     } else setConfirm(true)
   }
 
@@ -170,9 +175,13 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
                 id="session-day"
                 className="input"
                 type="date"
-                value={localDateKey(when)}
+                value={typedDay ?? localDateKey(when)}
                 max={localDateKey(new Date())}
-                onChange={(e) => setDraft((d) => d && moveSessionToDay(d, e.target.value))}
+                onChange={(e) => setTypedDay(e.target.value)}
+                onBlur={() => {
+                  setDraft(edited)
+                  setTypedDay(null)
+                }}
               />
             </div>
             <div className="field" style={{ marginBottom: 0 }}>

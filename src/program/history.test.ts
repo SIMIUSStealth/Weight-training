@@ -84,10 +84,12 @@ describe('calendarWeeks', () => {
 })
 
 describe('moveSessionToDay', () => {
+  const today = new Date(2026, 10, 20, 12)
+
   it('shifts start, finish and set stamps together, keeping the time of day', () => {
     const s = sess('a', local(2026, 10, 11, 20, 7))
     s.exercises[0].sets[0].at = local(2026, 10, 11, 19, 40)
-    const moved = moveSessionToDay(s, '2026-11-09')
+    const moved = moveSessionToDay(s, '2026-11-09', today)
     expect(localDateKey(new Date(moved.completedAt!))).toBe('2026-11-09')
     expect(new Date(moved.completedAt!).getHours()).toBe(20)
     expect(new Date(moved.completedAt!).getMinutes()).toBe(7)
@@ -98,7 +100,15 @@ describe('moveSessionToDay', () => {
 
   it('leaves the session alone for the same day or a bad date', () => {
     const s = sess('a', local(2026, 10, 11))
-    expect(moveSessionToDay(s, '2026-11-11')).toBe(s)
-    expect(moveSessionToDay(s, 'yesterday')).toBe(s)
+    expect(moveSessionToDay(s, '2026-11-11', today)).toBe(s)
+    expect(moveSessionToDay(s, 'yesterday', today)).toBe(s)
+  })
+
+  it('ignores a day after today, and a year still being typed', () => {
+    const s = sess('a', local(2026, 10, 11))
+    expect(moveSessionToDay(s, '2026-11-21', today)).toBe(s)
+    expect(moveSessionToDay(s, '2062-11-11', today)).toBe(s)
+    expect(moveSessionToDay(s, '0002-11-09', today)).toBe(s)
+    expect(moveSessionToDay(s, '2026-11-20', today)).not.toBe(s) // today itself
   })
 })
