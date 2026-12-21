@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useStore, type Tab } from './store/useStore'
 import { Today } from './screens/Today'
 import { Progress } from './screens/Progress'
@@ -31,10 +31,16 @@ export default function App() {
   const dismissSaveError = useStore((s) => s.dismissSaveError)
   const getBackup = useStore((s) => s.getBackup)
   const recordBackup = useStore((s) => s.recordBackup)
+  const retrySave = useStore((s) => s.retrySave)
+  const takenOver = useStore((s) => s.takenOver)
+  const [initError, setInitError] = useState<Error | null>(null)
 
   useEffect(() => {
-    void init()
+    init().catch((err) => setInitError(err instanceof Error ? err : new Error(String(err))))
   }, [init])
+
+  if (takenOver) return <TakenOver />
+  if (initError) throw initError // to the ErrorBoundary: a way out instead of a spinner
 
   if (!loaded) {
     return (
@@ -78,23 +84,59 @@ export default function App() {
         <div className="save-error" role="alert">
           <Alert size={18} />
           <span className="grow">{saveError}</span>
-          <button
-            className="btn btn-sm"
-            onClick={async () => {
-              const res = await performBackup(getBackup())
-              if (res !== 'cancelled') {
-                recordBackup()
-                dismissSaveError()
-              }
-            }}
-          >
-            Back up
-          </button>
           <button className="icon-btn" onClick={dismissSaveError} aria-label="dismiss">
             <X size={16} />
           </button>
+          <div className="row">
+            <button className="btn btn-sm" onClick={retrySave}>
+              Try again
+            </button>
+            <button
+              className="btn btn-sm"
+              onClick={async () => {
+                const res = await performBackup(getBackup())
+                if (res !== 'cancelled') {
+                  recordBackup()
+                  dismissSaveError()
+                }
+              }}
+            >
+              Back up
+            </button>
+          </div>
         </div>
       )}
+    </div>
+  )
+}
+
+/** The app was opened in another tab, which is the one that saves from now on. */
+function TakenOver() {
+  const saveError = useStore((s) => s.saveError)
+  const getBackup = useStore((s) => s.getBackup)
+  return (
+    <div className="app">
+      <div className="screen" style={{ paddingTop: 'calc(var(--safe-top) + 48px)' }}>
+        <h1 style={{ marginBottom: 6 }}>Iron Ladder is open in another tab</h1>
+        <p className="muted" style={{ marginTop: 0 }}>
+          It runs in one tab at a time, so that two don&rsquo;t overwrite each other.{' '}
+          {saveError
+            ? 'Your latest changes in this tab couldn’t be saved: back them up before you go on.'
+            : 'What you logged here is there too.'}
+        </p>
+        <button className="btn btn-primary btn-block btn-lg" onClick={() => window.location.reload()}>
+          Use it here
+        </button>
+        {saveError && (
+          <button
+            className="btn btn-block"
+            style={{ marginTop: 10 }}
+            onClick={() => void performBackup(getBackup())}
+          >
+            Back up what this tab couldn&rsquo;t save
+          </button>
+        )}
+      </div>
     </div>
   )
 }

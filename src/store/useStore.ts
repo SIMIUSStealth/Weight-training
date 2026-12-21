@@ -30,24 +30,20 @@ import {
   startingSets,
   type StartAssessment,
 } from '../program/progression'
-import { detectPRs, restampPRs } from '../program/records'
+import { detectPRs, restampPRs, sameLifts } from '../program/records'
 import { judgeLog, reviseSession, tidySession } from '../program/revise'
-import { isUntouchedLeftover, placeFor, shouldReopen } from '../program/session'
+import { firstPlace, isUntouchedLeftover, placeFor, shouldReopen } from '../program/session'
 import { normalizeLoads } from '../program/sets'
 import { formatSeconds } from '../program/analytics'
 import {
-  deleteBodyStat as dbDeleteBodyStat,
-  deleteSession as dbDeleteSession,
+  commit,
   importBackup,
   loadAll,
-  putActiveSession,
-  putBodyStat,
-  putPlace,
-  putProgress,
-  putSession,
-  putSettings,
   requestPersistentStorage,
   resetAll as dbResetAll,
+  toBackup,
+  whenTakenOver,
+  type Change,
 } from '../storage/db'
 import {
   DEFAULT_SETTINGS,
@@ -68,13 +64,65 @@ import {
 const SAVE_FAILED =
   'Couldn’t save to this device — your latest changes may be lost if the app closes. Back up now.'
 
+/** Changes not on the device yet, oldest first. */
+const unsaved: Change[] = []
+/** The last thing asked of the database; the next one waits for it. */
+let saving: Promise<void> = Promise.resolve()
+
 /**
- * Run a write to the device without waiting on it. A failure (storage full,
+ * Write a change to the device without waiting on it. A failure (storage full,
  * evicted, a private tab) raises the save-error banner instead of passing
- * silently — the data is still in memory, so a backup can still rescue it.
+ * silently, and the change waits: the next write, or Try again, saves it first.
+ * So the device never skips one — after a finish that failed it still has the
+ * open workout, which nothing newer can overwrite.
  */
-function save(write: Promise<unknown>): void {
-  write.catch(() => useStore.setState({ saveError: SAVE_FAILED }))
+function save(change: Change): void {
+  unsaved.push(change)
+  retry()
+}
+
+/** Save all that is waiting, together. */
+function retry(): void {
+  saving = saving.then(async () => {
+    const batch = [...unsaved]
+    if (!batch.length || useStore.getState().takenOver) return
+    try {
+      await commit(batch)
+      unsaved.splice(0, batch.length)
+      if (useStore.getState().saveError) useStore.setState({ saveError: null })
+    } catch {
+      if (!useStore.getState().takenOver) useStore.setState({ saveError: SAVE_FAILED })
+    }
+  })
+}
+
+/** Replace everything on the device; what was waiting belonged to the old data. */
+function replaceData(write: () => Promise<void>): Promise<void> {
+  const replaced = saving.then(write).then(() => {
+    unsaved.length = 0
+    useStore.setState({ saveError: null })
+  })
+  saving = replaced.catch(() => {})
+  return replaced
+}
+
+/**
+ * Run `reload` once nothing would be lost or interrupted by it: no overlay open
+ * (a workout, a session being edited), no workout under way, all of it saved.
+ */
+export function whenIdle(reload: () => void): void {
+  let done = false
+  const check = async () => {
+    await saving
+    const { overlay, activeSession, takenOver } = useStore.getState()
+    // A tab that isn't the live one would take over by reloading.
+    if (done || takenOver || overlay || shouldReopen(activeSession) || unsaved.length) return
+    done = true
+    stop()
+    reload()
+  }
+  const stop = useStore.subscribe(() => void check())
+  void check()
 }
 
 function uid(): string {
@@ -127,6 +175,8 @@ interface StoreState {
   place: WorkoutPlace | null
   /** Set when a write to the device failed, until dismissed. */
   saveError: string | null
+  /** Another tab is the live one: this one shows nothing and saves nothing. */
+  takenOver: boolean
 
   tab: Tab
   overlay: Overlay
@@ -211,6 +261,8 @@ interface StoreState {
    */
   updateSession: (session: SessionLog) => void
   dismissSaveError: () => void
+  /** Try again to save what couldn't be; the banner goes once it is. */
+  retrySave: () => void
   /** Build a backup object from the current in-memory state (synchronous). */
   getBackup: () => BackupFile
   /** Stamp "last backed up" as now. */
@@ -457,21 +509,49 @@ function commitActive(
 }
 
 /**
+ * The log with its records brought up to date: stamps made under older rules
+ * would otherwise jump at the next edit of any session.
+ */
+function withRecords(sessions: SessionLog[]): { sessions: SessionLog[]; changed: SessionLog[] } {
+  try {
+    const changed = restampPRs(sessions)
+    const byId = new Map(changed.map((s) => [s.id, s]))
+    return { sessions: changed.length ? sessions.map((s) => byId.get(s.id) ?? s) : sessions, changed }
+  } catch {
+    // A session broken by an old import: no reason to keep the app from opening.
+    return { sessions, changed: [] }
+  }
+}
+
+/**
  * Delete (`edited` = null) or replace a finished session, and save all that
  * follows from it: loads, and records it held that may now belong to a later one.
  */
 function revise(id: string, edited: SessionLog | null): void {
   const { sessions, progress, settings } = useStore.getState()
   const { sessions: revised, rows } = reviseSession(id, edited, sessions, progress, settings)
-  const restamped = new Map(restampPRs(revised).map((s) => [s.id, s]))
-  const next = revised.map((s) => restamped.get(s.id) ?? s)
+  const old = sessions.find((s) => s.id === id)
+  const now = revised.find((s) => s.id === id)
+  // A note or an effort can't move a record.
+  const next = old && now && sameLifts(old, now) ? revised : withRecords(revised).sessions
   const untouched = new Set(sessions)
-  for (const s of next) if (!untouched.has(s)) save(putSession(s))
-  if (rows.length) save(putProgress(rows))
+  save({
+    ...(edited ? {} : { deletedSession: id }),
+    sessions: next.filter((s) => !untouched.has(s)),
+    progress: rows,
+  })
   useStore.setState({
     sessions: next,
     progress: { ...progress, ...Object.fromEntries(rows.map((r) => [r.exerciseId, r])) },
   })
+}
+
+/**
+ * The log a workout is finished into. It can hold that workout already (saved
+ * by an older version, but still open): finishing then replaces it.
+ */
+function otherSessions(active: SessionLog): SessionLog[] {
+  return useStore.getState().sessions.filter((s) => s.id !== active.id)
 }
 
 function durationMinutes(startedAt: string, completedAt: string): number {
@@ -484,6 +564,7 @@ function durationMinutes(startedAt: string, completedAt: string): number {
 export const useStore = create<StoreState>((set, get) => ({
   loaded: false,
   saveError: null,
+  takenOver: false,
   sessions: [],
   progress: {},
   bodyStats: [],
@@ -497,13 +578,13 @@ export const useStore = create<StoreState>((set, get) => ({
     const data = await loadAll()
     // Seed the gym week on first run; replace a pre-gym (v1) plan.
     const settings = migrateSettings(data.settings)
-    if (settings !== data.settings) save(putSettings(settings))
+    if (settings !== data.settings) save({ settings })
     const loaded: Record<string, ExerciseProgress> = {}
     for (const p of data.progress) loaded[p.exerciseId] = p
     if ((data.settings.version ?? 1) < 3) {
       const restarted = abStartLoads(loaded)
       for (const p of restarted) loaded[p.exerciseId] = p
-      save(putProgress(restarted))
+      save({ progress: restarted })
     }
     // Make sure every exercise the plan can use has a progression row.
     const plan = getWeeklyPlan(settings.weeklyPlan)
@@ -511,12 +592,14 @@ export const useStore = create<StoreState>((set, get) => ({
       planExercises(plan, settings.program),
       loaded,
     )
-    if (seeded.length) save(putProgress(seeded))
+    if (seeded.length) save({ progress: seeded })
+    const { sessions, changed } = withRecords(data.sessions)
+    if (changed.length) save({ sessions: changed })
     const place = placeFor(data.place, data.activeSession)
-    if (data.place && !place) save(putPlace(null))
+    if (data.place && !place) save({ place: null })
     set({
       loaded: true,
-      sessions: data.sessions,
+      sessions,
       progress,
       bodyStats: data.bodyStats,
       settings,
@@ -545,15 +628,9 @@ export const useStore = create<StoreState>((set, get) => ({
       entries.map((e) => e.def),
       progress,
     )
-    if (res.seeded.length) save(putProgress(res.seeded))
     const session = sessionFromEntries(entries, res.progress, weekday, get().sessions)
-    const place = {
-      sessionId: session.id,
-      exerciseId: session.exercises[0].exerciseId,
-      restEndsAt: null,
-    }
-    save(putActiveSession(session))
-    save(putPlace(place))
+    const place = firstPlace(session)
+    save({ progress: res.seeded, activeSession: session, place })
     set({
       progress: res.progress,
       activeSession: session,
@@ -571,7 +648,7 @@ export const useStore = create<StoreState>((set, get) => ({
     if (!active) return
     const restEndsAt = get().place?.restEndsAt ?? null
     const place = { sessionId: active.id, exerciseId, restEndsAt }
-    save(putPlace(place))
+    save({ place })
     set({ place })
   },
 
@@ -580,13 +657,12 @@ export const useStore = create<StoreState>((set, get) => ({
     if (!active) return
     const exerciseId = get().place?.exerciseId ?? active.exercises[0].exerciseId
     const place = { sessionId: active.id, exerciseId, restEndsAt }
-    save(putPlace(place))
+    save({ place })
     set({ place })
   },
 
   cancelSession: () => {
-    save(putActiveSession(null))
-    save(putPlace(null))
+    save({ activeSession: null, place: null })
     set({ activeSession: null, place: null, overlay: null })
   },
 
@@ -628,7 +704,7 @@ export const useStore = create<StoreState>((set, get) => ({
       const unticked = active.exercises.find((ex) => ex.exerciseId === exerciseId)?.sets[setIndex]
       if (unticked?.at && Date.parse(unticked.at) >= lastTick(active)) get().setRestEnd(null)
     }
-    save(putActiveSession(next))
+    save({ activeSession: next })
     set({ activeSession: next })
   },
 
@@ -646,7 +722,7 @@ export const useStore = create<StoreState>((set, get) => ({
       return { ...ex, weightKg, sets }
     })
     const next = { ...active, exercises }
-    save(putActiveSession(next))
+    save({ activeSession: next })
     set({ activeSession: next })
   },
 
@@ -662,7 +738,7 @@ export const useStore = create<StoreState>((set, get) => ({
       return { ...ex, sets }
     })
     const next = { ...active, exercises }
-    save(putActiveSession(next))
+    save({ activeSession: next })
     set({ activeSession: next })
   },
 
@@ -673,7 +749,7 @@ export const useStore = create<StoreState>((set, get) => ({
       ex.exerciseId === exerciseId ? { ...ex, note } : ex,
     )
     const next = { ...active, exercises }
-    save(putActiveSession(next))
+    save({ activeSession: next })
     set({ activeSession: next })
   },
 
@@ -690,7 +766,7 @@ export const useStore = create<StoreState>((set, get) => ({
     const left = from.sets.length - logged.length
     if (!left) return
     const res = withSeededProgress([to], get().progress)
-    if (res.seeded.length) save(putProgress(res.seeded))
+    if (res.seeded.length) save({ progress: res.seeded })
     // The swap takes over the slot, so it keeps the session's block and scheme.
     const replacement: ExerciseLog = {
       exerciseId: toId,
@@ -703,7 +779,7 @@ export const useStore = create<StoreState>((set, get) => ({
       return logged.length ? [{ ...ex, sets: logged }, replacement] : [replacement]
     })
     const next = { ...active, exercises }
-    save(putActiveSession(next))
+    save({ activeSession: next })
     set({ activeSession: next, progress: res.progress })
     get().goToExercise(toId)
   },
@@ -715,7 +791,7 @@ export const useStore = create<StoreState>((set, get) => ({
     if (!active || !def || def.retired || !slot) return
     if (active.exercises.some((e) => e.exerciseId === exerciseId)) return
     const res = withSeededProgress([def], get().progress)
-    if (res.seeded.length) save(putProgress(res.seeded))
+    if (res.seeded.length) save({ progress: res.seeded })
     const log = newLog(def, slot.id, res.progress, get().sessions)
     // Slot it in at its place in the routine order.
     const order = (e: ExerciseLog) => {
@@ -728,7 +804,7 @@ export const useStore = create<StoreState>((set, get) => ({
     if (at === -1) at = exercises.length
     exercises.splice(at, 0, log)
     const next = { ...active, exercises }
-    save(putActiveSession(next))
+    save({ activeSession: next })
     set({ activeSession: next, progress: res.progress })
   },
 
@@ -740,7 +816,7 @@ export const useStore = create<StoreState>((set, get) => ({
       ...active,
       exercises: active.exercises.filter((e) => e.exerciseId !== exerciseId),
     }
-    save(putActiveSession(next))
+    save({ activeSession: next })
     set({ activeSession: next })
     // Removed the one you were on: its neighbour takes over.
     if (get().place?.exerciseId === exerciseId) {
@@ -757,7 +833,7 @@ export const useStore = create<StoreState>((set, get) => ({
         : ex,
     )
     const next = { ...active, exercises }
-    save(putActiveSession(next))
+    save({ activeSession: next })
     set({ activeSession: next })
   },
 
@@ -772,13 +848,14 @@ export const useStore = create<StoreState>((set, get) => ({
       return { ...ex, sets: ex.sets.filter((_, j) => j !== i) }
     })
     const next = { ...active, exercises }
-    save(putActiveSession(next))
+    save({ activeSession: next })
     set({ activeSession: next })
   },
 
   finishSession: () => {
-    const { activeSession, progress, sessions } = get()
+    const { activeSession, progress } = get()
     if (!activeSession) return null
+    const sessions = otherSessions(activeSession)
 
     const r = commitActive(
       activeSession,
@@ -812,10 +889,12 @@ export const useStore = create<StoreState>((set, get) => ({
       prs,
     }
 
-    save(putSession(finished))
-    save(putProgress(Object.values(r.newProgress)))
-    save(putActiveSession(null))
-    save(putPlace(null))
+    save({
+      sessions: [finished],
+      progress: Object.values(r.newProgress),
+      activeSession: null,
+      place: null,
+    })
 
     set({
       sessions: [...sessions, finished],
@@ -828,8 +907,9 @@ export const useStore = create<StoreState>((set, get) => ({
   },
 
   splitSession: () => {
-    const { activeSession, progress, sessions } = get()
+    const { activeSession, progress } = get()
     if (!activeSession) return null
+    const sessions = otherSessions(activeSession)
 
     const remaining = activeSession.exercises.filter(
       (e) => !e.sets.some((s) => s.done),
@@ -885,16 +965,19 @@ export const useStore = create<StoreState>((set, get) => ({
       split: { remaining: remaining.length, part: part + 1 },
     }
 
-    save(putSession(finished))
-    save(putProgress(Object.values(r.newProgress)))
-    save(putActiveSession(partB))
-    save(putPlace(null))
+    const place = null
+    save({
+      sessions: [finished],
+      progress: Object.values(r.newProgress),
+      activeSession: partB,
+      place,
+    })
 
     set({
       sessions: [...sessions, finished],
       progress: r.newProgress,
       activeSession: partB,
-      place: null,
+      place,
       overlay: { name: 'summary', summary },
     })
     return summary
@@ -908,7 +991,7 @@ export const useStore = create<StoreState>((set, get) => ({
     get().updateSettings({ program })
     const res = withSeededProgress([def], get().progress)
     if (res.seeded.length) {
-      save(putProgress(res.seeded))
+      save({ progress: res.seeded })
       set({ progress: res.progress })
     }
   },
@@ -938,7 +1021,7 @@ export const useStore = create<StoreState>((set, get) => ({
       get().progress,
     )
     if (res.seeded.length) {
-      save(putProgress(res.seeded))
+      save({ progress: res.seeded })
       set({ progress: res.progress })
     }
   },
@@ -969,7 +1052,7 @@ export const useStore = create<StoreState>((set, get) => ({
     get().updateSettings({ weeklyPlan: plan })
     const res = withSeededProgress([def], get().progress)
     if (res.seeded.length) {
-      save(putProgress(res.seeded))
+      save({ progress: res.seeded })
       set({ progress: res.progress })
     }
   },
@@ -1012,23 +1095,21 @@ export const useStore = create<StoreState>((set, get) => ({
   },
 
   setExerciseWeight: (exerciseId, weightKg) => {
-    const progress = { ...get().progress }
+    const { progress } = get()
     if (!progress[exerciseId]) return
     const { setBy: _by, ...cur } = progress[exerciseId] // yours now, not a session's
     const next = { ...cur, currentWeightKg: weightKg }
-    progress[exerciseId] = next
-    save(putProgress([next]))
-    set({ progress })
+    save({ progress: [next] })
+    set({ progress: { ...progress, [exerciseId]: next } })
   },
 
   setTimeTarget: (exerciseId, seconds) => {
-    const progress = { ...get().progress }
+    const { progress } = get()
     if (!progress[exerciseId]) return
     const { setBy: _by, ...cur } = progress[exerciseId]
     const next = { ...cur, targetSeconds: Math.max(0, seconds) }
-    progress[exerciseId] = next
-    save(putProgress([next]))
-    set({ progress })
+    save({ progress: [next] })
+    set({ progress: { ...progress, [exerciseId]: next } })
   },
 
   upsertBodyStat: (stat) => {
@@ -1036,58 +1117,57 @@ export const useStore = create<StoreState>((set, get) => ({
     const bodyStats = [...others, stat].sort((a, b) =>
       a.date < b.date ? 1 : -1,
     )
-    save(putBodyStat(stat))
+    save({ bodyStat: stat })
     set({ bodyStats })
   },
 
   removeBodyStat: (date) => {
-    save(dbDeleteBodyStat(date))
+    save({ deletedBodyStat: date })
     set({ bodyStats: get().bodyStats.filter((b) => b.date !== date) })
   },
 
   updateSettings: (patch) => {
     const settings = { ...get().settings, ...patch }
-    save(putSettings(settings))
+    save({ settings })
     set({ settings })
   },
 
   deleteSession: (id) => {
-    save(dbDeleteSession(id))
     revise(id, null)
     set({ overlay: null })
   },
 
   updateSession: (session) => {
-    if (!session.completedAt || !get().sessions.some((s) => s.id === session.id)) return
-    revise(session.id, tidySession(session))
+    const old = get().sessions.find((s) => s.id === session.id)
+    if (!session.completedAt || !old) return
+    const edited = tidySession(session)
+    if (JSON.stringify(edited) !== JSON.stringify(old)) revise(session.id, edited)
   },
 
   dismissSaveError: () => set({ saveError: null }),
+  retrySave: retry,
 
   getBackup: () => {
-    const { sessions, progress, bodyStats, settings } = get()
-    return {
-      app: 'iron-ladder',
-      version: settings.version ?? 1,
-      exportedAt: new Date().toISOString(),
-      sessions,
-      progress: Object.values(progress),
-      bodyStats,
-      settings,
-    }
+    const data = get()
+    return toBackup({ ...data, progress: Object.values(data.progress) })
   },
 
   recordBackup: () =>
     get().updateSettings({ lastBackupAt: new Date().toISOString() }),
 
   importData: async (file) => {
-    await importBackup(file)
+    await replaceData(() => importBackup(file))
     await get().init()
   },
 
   resetEverything: async () => {
-    await dbResetAll()
+    await replaceData(dbResetAll)
     await get().init()
     set({ tab: 'today', overlay: null })
   },
 }))
+
+whenTakenOver(() =>
+  // What this tab couldn't save can still be backed up from it.
+  useStore.setState({ takenOver: true, ...(unsaved.length ? { saveError: SAVE_FAILED } : {}) }),
+)

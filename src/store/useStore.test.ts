@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { migrateSettings, useStore } from './useStore'
 import { overview } from '../program/analytics'
 import { ROUTINE, defaultWeeklyPlan } from '../program/plan'
-import { loadAll, putPlace } from '../storage/db'
+import { commit, loadAll } from '../storage/db'
 import type { BackupFile, DayPlan, ExerciseLog, Settings } from '../storage/types'
 
 async function flush() {
@@ -1129,13 +1129,15 @@ describe('store: keeping your place', () => {
   it('ignores a place that belongs to another workout', async () => {
     useStore.getState().startDay(0)
     await flush()
-    await putPlace({ sessionId: 'another', exerciseId: 'bench-press', restEndsAt: 1 })
+    const place = { sessionId: 'another', exerciseId: 'bench-press', restEndsAt: 1 }
+    await commit([{ place }])
     expect((await relaunch()).place).toBeNull()
     expect((await loadAll()).place).toBeNull() // and forgets it
   })
 
   it('is cleared on finish, split, discard, import and reset, and never backed up', async () => {
     const s = useStore.getState()
+    const nothingOpen = s.getBackup()
     const start = () => {
       s.startDay(0)
       logSet('pull-up', 0, 6)
@@ -1158,7 +1160,7 @@ describe('store: keeping your place', () => {
     s.cancelSession()
     await gone()
     start()
-    await s.importData(s.getBackup())
+    await s.importData(nothingOpen)
     await gone()
     start()
     await s.resetEverything()

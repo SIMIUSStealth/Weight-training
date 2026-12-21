@@ -293,8 +293,14 @@ export function Settings() {
           </p>
           {activeSession && (
             <p className="small" style={{ color: 'var(--danger)', fontWeight: 700 }}>
-              The workout you have open ({count(setsLogged(activeSession), 'set')} logged) will be
-              deleted too.
+              The workout you have open ({count(setsLogged(activeSession), 'set')} logged) will be{' '}
+              {toRestore.activeSession ? 'replaced by the one open in the backup' : 'deleted too'}.
+            </p>
+          )}
+          {toRestore.activeSession && (
+            <p className="small muted">
+              The backup has a workout still open, with{' '}
+              {count(setsLogged(toRestore.activeSession), 'set')} logged. You can carry on with it.
             </p>
           )}
           <button className="btn btn-danger btn-block" onClick={() => void restore(toRestore)}>

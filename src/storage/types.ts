@@ -203,4 +203,6 @@ export interface BackupFile {
   progress: ExerciseProgress[]
   bodyStats: BodyStat[]
   settings: Settings
+  /** The workout that was open. Missing = none (or a backup from before this was kept). */
+  activeSession?: SessionLog
 }

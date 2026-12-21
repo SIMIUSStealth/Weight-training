@@ -1230,9 +1230,10 @@ a {
   transform: translateX(-50%);
   width: calc(100% - 20px);
   max-width: 500px;
-  display: flex;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
   padding: 10px 12px;
   border-radius: var(--radius-sm);
   background: #fdecea;
@@ -1244,6 +1245,10 @@ a {
 }
 .save-error svg {
   flex-shrink: 0;
+}
+.save-error .row {
+  grid-column: 2 / -1;
+  gap: 8px;
 }
 .save-error .icon-btn {
   width: 32px;
