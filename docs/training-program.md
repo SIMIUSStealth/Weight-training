@@ -280,12 +280,25 @@ scheme's sets at the working load (10/8/8 beats 9/7/7; drop sets don't count).
   week; not enough ratings → log your effort. After 8 sessions without progress →
   change the exercise or the rep range.
 - **After a break** of 14+ days without training (or 28+ without that lift), the next
-  two sessions are for rebuilding and are not judged.
+  two sessions are for rebuilding and are not judged. Before the first one, how to come
+  back is the only advice, even if the last session earned a step up. The load is never
+  lowered for you.
+- **One piece of advice at a time**: "too easy, move up" is not shown on a stuck lift or
+  one coming back from a break. A lift with nothing to load is never told to go lighter.
+- **What the lift's page calls it**: *Moving* only after a step up or a new best total in
+  the last 4 sessions; *Down from before* when its strength trend is down (for timed work,
+  when the best of the last 3 sessions is over 10% short of the 3 before, or at a lighter
+  bell); otherwise *No new best lately*.
+- Planned lifts are checked, and any other done in the last 28 days.
 
 **Am I getting stronger?** Each session's best estimated 1RM (Epley, sets of 1–12
 reps; a single is its own 1RM). The median of the last 3 sessions is compared with the
 median of 3 sessions about 12 weeks earlier, so it takes 6 sessions. Under 5% either
-way is "steady". Assisted and belt lifts compare the load itself.
+way is "steady". Assisted and belt lifts compare the load itself. A lift whose range tops
+out above 12 (calf raises, shrugs, face pulls) uses sets of up to 20 reps instead. The
+estimate is only good for the direction there, so the app shows the change in %, never kg,
+as it does for leg presses. A session with no set light enough on reps to count is said
+to be missing one, not dropped in silence.
 
 **Is each muscle getting enough work?** Completed sets per week, averaged over the last
 4 complete weeks: 1 for the muscle an exercise is for, ½ for a clear helper (the bench
@@ -309,5 +322,5 @@ unless an equal or heavier set already had as many.
 
 **Time off.** Nothing is said before 7 days; strength and muscle hold for about 2–3
 weeks. From 14 days: start with your last weights, 2–3 reps in reserve. From 21: start
-about 10% lighter. A single muscle is mentioned after 14 days without a set, helper
+about 10% lighter (assisted lifts: a little more help; nothing to load: fewer reps). A single muscle is mentioned after 14 days without a set, helper
 sets included.

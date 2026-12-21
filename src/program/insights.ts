@@ -1,14 +1,22 @@
 // Insights: motivating aggregates and "falling behind" urgency signals.
 // Pure functions; date-dependent ones accept `now` so tests are deterministic.
 
-import { effectiveDef, getExercise, MUSCLE_ORDER, type Muscle } from './exercises'
-import { choseGoal, consistency, MUSCLE_GROUPS, type MuscleGroup } from './metrics'
+import { effectiveDef, getExercise, GYM_EXERCISES } from './exercises'
+import {
+  choseGoal,
+  consistency,
+  MUSCLE_GROUPS,
+  strengthTrend,
+  timedTrend,
+  type MuscleGroup,
+  type MuscleWorkReport,
+} from './metrics'
 import { muscleShares } from './muscle-map'
 import { mondayIndex, planSlotFor, trainingDayCount, WEEKDAYS_LONG } from './plan'
 import { incrementsFor, type StepSettings } from './ladder'
 import { computeRecommendation } from './progression'
-import { epley1RM, recordCount, tracksOneRM } from './records'
-import { sessionVolumeKg, setKg, setVolumeKg } from './sets'
+import { recordCount } from './records'
+import { sessionVolumeKg, setVolumeKg } from './sets'
 import {
   addWeeks,
   calendarDays,
@@ -16,7 +24,6 @@ import {
   localDateKey,
   startOfWeek,
   trainedAt,
-  workoutDates,
   workoutsByWeek,
 } from './weeks'
 import {
@@ -60,63 +67,6 @@ export function lifetimeStats(sessions: SessionLog[]): LifetimeStats {
   return { workouts: groups.size, sets, volumeKg: Math.round(volume), prs }
 }
 
-/**
- * Longest run of weeks at the plan's default workouts-per-week goal.
- * @deprecated Use consistency() from metrics.ts, which also knows the goal the
- * lifter chose.
- */
-export function longestWeekStreak(
-  plan: DayPlan[],
-  sessions: SessionLog[],
-  now = new Date(),
-): number {
-  if (!trainingDayCount(plan)) return 0
-  return consistency({ ...DEFAULT_SETTINGS, weeklyPlan: plan }, sessions, now).best
-}
-
-// ---------- momentum: last 4 weeks vs the 4 before ----------
-
-export interface PeriodCompare {
-  volumeKg: number
-  prevVolumeKg: number
-  workouts: number
-  prevWorkouts: number
-}
-
-/**
- * The last 4 complete weeks (Monday to Sunday) against the 4 before them —
- * whole weeks, so the answer doesn't change with the hour you look.
- */
-export function fourWeekCompare(
-  sessions: SessionLog[],
-  now = new Date(),
-): PeriodCompare {
-  const end = startOfWeek(now)
-  const mid = addWeeks(end, -4)
-  const start = addWeeks(end, -8)
-  const out: PeriodCompare = {
-    volumeKg: 0,
-    prevVolumeKg: 0,
-    workouts: 0,
-    prevWorkouts: 0,
-  }
-  for (const s of sessions) {
-    if (!s.completedAt) continue
-    const at = trainedAt(s)
-    if (at < start || at >= end) continue
-    if (at >= mid) out.volumeKg += sessionVolumeKg(s)
-    else out.prevVolumeKg += sessionVolumeKg(s)
-  }
-  for (const at of workoutDates(sessions).values()) {
-    if (at < start || at >= end) continue
-    if (at >= mid) out.workouts += 1
-    else out.prevWorkouts += 1
-  }
-  out.volumeKg = Math.round(out.volumeKg)
-  out.prevVolumeKg = Math.round(out.prevVolumeKg)
-  return out
-}
-
 // ---------- weekly volume trend (for the momentum chart) ----------
 
 export interface WeekVolume {
@@ -156,74 +106,40 @@ export function weeklyVolumeSeries(
   return out
 }
 
-// ---------- all-time set distribution across muscles ----------
+// ---------- what a quiet screen shouldn't hide ----------
 
-export interface MuscleTotal {
-  muscle: Muscle
-  sets: number
-}
-
-/** Completed sets per muscle across all history, in the fixed muscle order. */
-export function muscleSetTotals(sessions: SessionLog[]): MuscleTotal[] {
-  const acc = new Map<Muscle, number>()
-  for (const m of MUSCLE_ORDER) acc.set(m, 0)
+/** Lifts still being trained that are going down, by name. */
+export function fallingLifts(sessions: SessionLog[], now = new Date()): string[] {
+  const lastDone = new Map<string, number>()
   for (const s of sessions) {
     if (!s.completedAt) continue
     for (const ex of s.exercises) {
-      const done = ex.sets.filter((x) => x.done).length
-      if (!done) continue
-      const m = getExercise(ex.exerciseId).muscle
-      acc.set(m, (acc.get(m) ?? 0) + done)
+      if (!ex.sets.some((x) => x.done)) continue
+      const at = trainedAt(s).getTime()
+      lastDone.set(ex.exerciseId, Math.max(at, lastDone.get(ex.exerciseId) ?? at))
     }
   }
-  return MUSCLE_ORDER.map((muscle) => ({ muscle, sets: acc.get(muscle)! }))
+  const down = [...lastDone].filter(([id, at]) =>
+    getExercise(id).kind === 'time'
+      ? calendarDays(new Date(at), now) <= CURRENT_DAYS && timedTrend(id, sessions) === 'down'
+      : strengthTrend(id, sessions, now).verdict === 'down',
+  )
+  return down
+    .map(([id]) => id)
+    .sort((a, b) => getExercise(a).name.localeCompare(getExercise(b).name))
 }
 
-// ---------- strength gains (est. 1RM, first session vs recent) ----------
-
-export interface StrengthGain {
-  exerciseId: string
-  firstRM: number
-  recentRM: number
-  /** Percent change, rounded. */
-  pct: number
-}
-
-/**
- * @deprecated One first session against the best of the last three reads high:
- * use strengthTrend() from metrics.ts.
- */
-export function strengthGains(
-  sessions: SessionLog[],
-  exerciseIds: string[],
-): StrengthGain[] {
-  const completed = sessions
-    .filter((s) => s.completedAt)
-    .sort((a, b) => (a.completedAt! < b.completedAt! ? -1 : 1))
-  const out: StrengthGain[] = []
-  for (const id of exerciseIds) {
-    if (!tracksOneRM(getExercise(id))) continue
-    const logs = completed
-      .map((s) => s.exercises.find((e) => e.exerciseId === id))
-      .filter(
-        (l): l is NonNullable<typeof l> => !!l && l.sets.some((x) => x.done),
-      )
-    if (logs.length < 2) continue
-    const bestRM = (log: (typeof logs)[number]) =>
-      Math.max(
-        ...log.sets.map((x) => (x.done ? epley1RM(setKg(log, x), x.reps ?? 0) : 0)),
-      )
-    const firstRM = bestRM(logs[0])
-    const recentRM = Math.max(...logs.slice(-3).map(bestRM))
-    if (firstRM <= 0) continue
-    out.push({
-      exerciseId: id,
-      firstRM,
-      recentRM,
-      pct: Math.round(((recentRM - firstRM) / firstRM) * 100),
-    })
-  }
-  return out.sort((a, b) => b.pct - a.pct)
+/** Muscles the gym's exercises can train that get no sets, planned or done. */
+export function untrainedMuscles(report: MuscleWorkReport): MuscleGroup[] {
+  const seen = new Set(
+    report.muscles.filter((m) => m.avgSets > 0 || m.planned > 0 || m.thisWeek > 0).map((m) => m.muscle),
+  )
+  const trainable = new Set(
+    GYM_EXERCISES.filter((d) => !d.retired).flatMap((d) =>
+      muscleShares(d.id).flatMap(([muscle, share]) => (share === 1 ? [muscle] : [])),
+    ),
+  )
+  return MUSCLE_GROUPS.filter((m) => trainable.has(m) && !seen.has(m))
 }
 
 // ---------- urgency signals ----------
@@ -238,6 +154,8 @@ export interface Urgency {
 const GAP_ALERT_DAYS = 7
 const NEGLECT_DAYS = 14
 const LONG_GAP_DAYS = 21
+/** A lift done this recently is still being trained, planned or not. */
+const CURRENT_DAYS = 28
 
 /** What a break means for the lifter — and what to do on the way back. */
 function gapAdvice(days: number): string {
@@ -321,8 +239,14 @@ export function urgencies(
     })
   }
 
-  // Stuck lifts — the same answer the coach gives in the workout.
-  for (const id of planExerciseIds) {
+  // Stuck lifts — the same answer the coach gives in the workout. The plan's,
+  // and any other still being trained.
+  const lifts = new Set(planExerciseIds)
+  for (const s of completed) {
+    if (calendarDays(trainedAt(s), now) > CURRENT_DAYS) continue
+    for (const ex of s.exercises) if (ex.sets.some((x) => x.done)) lifts.add(ex.exerciseId)
+  }
+  for (const id of lifts) {
     const p = progress[id]
     if (!p) continue
     // Judged against the rep target the week runs it at.

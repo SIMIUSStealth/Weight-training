@@ -209,8 +209,9 @@ export function prevRung(weightKg: number, ladder: readonly number[]): number {
   return ladder[Math.max(i - 1, 0)]
 }
 
+/** Nothing heavier to go to: on the top rung, or typed past it. */
 export function isTopRung(weightKg: number, ladder: readonly number[]): boolean {
-  return rungIndex(weightKg, ladder) === ladder.length - 1
+  return nextRung(weightKg, ladder) <= weightKg + 1e-9
 }
 
 /**

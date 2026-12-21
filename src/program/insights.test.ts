@@ -1,18 +1,16 @@
 import { describe, it, expect } from 'vitest'
 import {
-  fourWeekCompare,
+  fallingLifts,
   lifetimeStats,
-  longestWeekStreak,
-  muscleSetTotals,
-  strengthGains,
+  untrainedMuscles,
   urgencies,
   weeklyVolumeSeries,
 } from './insights'
 import { effectiveDef, getExercise } from './exercises'
-import { liftStatus } from './metrics'
+import { liftStatus, muscleWork } from './metrics'
 import { defaultWeeklyPlan } from './plan'
 import { computeRecommendation } from './progression'
-import type { DayPlan, SessionLog, SetLog } from '../storage/types'
+import type { SessionLog, SetLog } from '../storage/types'
 
 const reps = (...rs: number[]): SetLog[] => rs.map((r) => ({ reps: r, done: true }))
 
@@ -71,41 +69,6 @@ describe('lifetimeStats records', () => {
   })
 })
 
-describe('fourWeekCompare', () => {
-  it('compares the last 4 complete weeks with the 4 before', () => {
-    const recent = sess('r', daysAgo(5, NOW), 'floor-press', 10, reps(10)) // Sat of last week
-    const prev = sess('p', daysAgo(35, NOW), 'floor-press', 10, reps(20))
-    expect(fourWeekCompare([recent, prev], NOW)).toEqual({
-      volumeKg: 100,
-      prevVolumeKg: 200,
-      workouts: 1,
-      prevWorkouts: 1,
-    })
-  })
-
-  it('leaves the current week out, and does not depend on the hour', () => {
-    const days = Array.from({ length: 70 }, (_, i) =>
-      sess(`d${i}`, daysAgo(i, NOW), 'floor-press', 10, reps(10)),
-    )
-    const expected = { volumeKg: 2800, prevVolumeKg: 2800, workouts: 28, prevWorkouts: 28 }
-    for (const [d, h] of [[29, 0], [29, 23], [2, 9], [5, 23]] as const) {
-      const now = new Date(2026, d === 29 ? 5 : 6, d, h, 30) // Mon 29 Jun … Sun 5 Jul
-      expect(fourWeekCompare(days, now)).toEqual(expected)
-    }
-  })
-
-  it('counts a split once, in the week it was started', () => {
-    const a = sess('a', new Date(2026, 4, 31, 18), 'floor-press', 10, reps(10), { groupId: 'g' })
-    const b = sess('b', new Date(2026, 5, 1, 18), 'floor-press', 10, reps(10), { groupId: 'g' })
-    expect(fourWeekCompare([a, b], NOW)).toEqual({
-      volumeKg: 100, // Monday's part was lifted in the recent weeks…
-      prevVolumeKg: 100,
-      workouts: 0, // …but the workout is the earlier week's
-      prevWorkouts: 1,
-    })
-  })
-})
-
 describe('weeklyVolumeSeries', () => {
   it('buckets volume into the trailing weeks, current week last', () => {
     const thisWeek = sess('t', daysAgo(1, NOW), 'floor-press', 10, reps(10)) // 100
@@ -118,6 +81,15 @@ describe('weeklyVolumeSeries', () => {
     expect(filled.map((w) => w.volumeKg).sort((a, b) => a - b)).toEqual([80, 100])
   })
 
+  it('counts a split once, in the week it was started, and its kg when lifted', () => {
+    const a = sess('a', new Date(2026, 5, 28, 18), 'floor-press', 10, reps(10), { groupId: 'g' }) // Sunday
+    const b = sess('b', new Date(2026, 5, 29, 18), 'floor-press', 10, reps(8), { groupId: 'g' }) // Monday
+    expect(weeklyVolumeSeries([a, b], 2, NOW)).toMatchObject([
+      { volumeKg: 100, workouts: 1 },
+      { volumeKg: 80, workouts: 0 },
+    ])
+  })
+
   it('drops sessions older than the window', () => {
     const ancient = sess('a', daysAgo(90, NOW), 'floor-press', 10, reps(10))
     const series = weeklyVolumeSeries([ancient], 4, NOW)
@@ -125,55 +97,34 @@ describe('weeklyVolumeSeries', () => {
   })
 })
 
-describe('muscleSetTotals', () => {
-  it('counts done sets per muscle in the fixed order', () => {
-    const a = sess('a', daysAgo(2, NOW), 'floor-press', 8, reps(10, 10)) // Chest ×2
-    const b = sess('b', daysAgo(1, NOW), 'biceps-curl', 8, [
-      { reps: 10, done: true },
-      { reps: 8, done: false }, // not counted
+describe('fallingLifts', () => {
+  it('names lifts going down, loaded or timed, while they are still trained', () => {
+    const bench = [80, 80, 80, 60, 55, 55].map((kg, i) =>
+      sess(`b${i}`, daysAgo(36 - 7 * i, NOW), 'bench-press', kg, reps(8, 8, 8)),
+    )
+    const plank = [60, 60, 60, 40, 40, 40].map((s, i) =>
+      sess(`p${i}`, daysAgo(36 - 7 * i, NOW), 'plank', 0, [{ seconds: s, done: true }]),
+    )
+    const row = [40, 40, 40, 45, 45, 45].map((kg, i) =>
+      sess(`r${i}`, daysAgo(36 - 7 * i, NOW), 'cable-row', kg, reps(8, 8, 8)),
+    )
+    const all = [...bench, ...plank, ...row]
+    expect(fallingLifts(all, NOW).map((id) => getExercise(id).name)).toEqual([
+      'Barbell Bench Press',
+      'Plank',
     ])
-    const totals = muscleSetTotals([a, b])
-    expect(totals.find((t) => t.muscle === 'Chest')!.sets).toBe(2)
-    expect(totals.find((t) => t.muscle === 'Arms')!.sets).toBe(1)
-    expect(totals.find((t) => t.muscle === 'Core')!.sets).toBe(0)
-    expect(totals[0].muscle).toBe('Chest') // fixed order preserved
+    expect(fallingLifts(all, new Date(NOW.getTime() + 70 * 86_400_000))).toEqual([])
   })
 })
 
-describe('strengthGains', () => {
-  it('compares first-session est. 1RM to the recent best', () => {
-    const s1 = sess('1', daysAgo(30, NOW), 'floor-press', 8, reps(8))
-    const s2 = sess('2', daysAgo(3, NOW), 'floor-press', 9, reps(10))
-    const [g] = strengthGains([s1, s2], ['floor-press'])
-    expect(g.exerciseId).toBe('floor-press')
-    expect(g.recentRM).toBeGreaterThan(g.firstRM)
-    expect(g.pct).toBeGreaterThan(0)
-  })
-
-  it('needs at least two sessions', () => {
-    const s1 = sess('1', daysAgo(3, NOW), 'floor-press', 8, reps(8))
-    expect(strengthGains([s1], ['floor-press'])).toEqual([])
-  })
-})
-
-describe('longestWeekStreak', () => {
-  const monPlan: DayPlan[] = [
-    { blocks: ['pair-1'] },
-    ...Array.from({ length: 6 }, () => ({ blocks: [] as never[] })),
-  ]
-  function monday(weeksAgo: number): Date {
-    const d = new Date(NOW)
-    d.setHours(12, 0, 0, 0)
-    d.setDate(d.getDate() - ((d.getDay() + 6) % 7) - 7 * weeksAgo)
-    return d
-  }
-  it('finds the best historical run even if the current streak is broken', () => {
-    const s = (w: number) =>
-      sess(`w${w}`, monday(w), 'floor-press', 8, reps(8), { weekday: 0 })
-    // weeks 5,4,3 hit; week 2 missed; week 1 hit; current week not yet
-    const hist = [s(5), s(4), s(3), s(1)]
-    expect(longestWeekStreak(monPlan, hist, NOW)).toBe(3)
-    expect(longestWeekStreak(defaultWeeklyPlan().map(() => ({ blocks: [] })), hist, NOW)).toBe(0)
+describe('untrainedMuscles', () => {
+  it('names the muscles with no sets, planned or done', () => {
+    const rest = Array.from({ length: 7 }, () => ({ blocks: [] }))
+    const bench = sess('b', daysAgo(10, NOW), 'bench-press', 40, reps(8, 8, 8))
+    const none = untrainedMuscles(muscleWork([bench], rest, undefined, NOW))
+    expect(none).toContain('Calves')
+    expect(none).not.toContain('Chest')
+    expect(none).not.toContain('Triceps') // the bench press helps
   })
 })
 
@@ -277,6 +228,26 @@ describe('urgencies', () => {
     }
   })
 
+  it('flags a stuck lift from outside the plan while it is still being trained', () => {
+    const progress = { 'lat-pulldown': { exerciseId: 'lat-pulldown', currentWeightKg: 50 } }
+    const flat = [29, 22, 15, 8, 1].map((n) =>
+      sess(`s${n}`, daysAgo(n, NOW), 'lat-pulldown', 50, reps(10, 8, 8)),
+    )
+    const stuck = (now: Date) =>
+      urgencies(plan, flat, progress, ['bench-press'], now).filter((u) => u.kind === 'stalled')
+    expect(stuck(NOW).map((u) => u.exerciseId)).toEqual(['lat-pulldown'])
+    expect(stuck(new Date(NOW.getTime() + 28 * 86_400_000))).toEqual([])
+  })
+
+  it('a plan edit’s own goal entries don’t count as a goal the lifter chose', () => {
+    const rest = plan.map(() => ({ blocks: [] }))
+    const byPlan = [{ from: '1970-01-01', goal: 2 }, { from: '2026-07-06', goal: 1, byPlan: true }]
+    const week = (goals: typeof byPlan) =>
+      kinds(urgencies(rest, [lift('a', day(5))], noProgress, [], day(11), undefined, goals))
+    expect(week(byPlan)).toEqual([])
+    expect(week([{ from: '2026-07-06', goal: 2 }])).toEqual(['tight-week'])
+  })
+
   it('knows when a machine with its own steps has no heavier one left', () => {
     const progress = { 'lat-pulldown': { exerciseId: 'lat-pulldown', currentWeightKg: 397 } }
     const flat = [29, 22, 15, 8, 1].map((n) =>
@@ -317,13 +288,5 @@ describe('urgencies', () => {
     ]
     const ids = ['bench-press', 'cable-row', 'machine-calf-raise']
     expect(kinds(urgencies(plan, s, noProgress, ids, NOW))).toEqual(['gap'])
-  })
-})
-
-describe('strengthGains on relative lifts', () => {
-  it('leaves bodyweight-relative lifts out of strength gains', () => {
-    const s1 = sess('1', daysAgo(30, NOW), 'pull-up', -10, reps(6))
-    const s2 = sess('2', daysAgo(3, NOW), 'pull-up', 2.5, reps(8))
-    expect(strengthGains([s1, s2], ['pull-up'])).toEqual([])
   })
 })

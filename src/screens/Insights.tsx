@@ -1,7 +1,14 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { GYM_EXERCISES, getExercise } from '../program/exercises'
 import { exerciseUsage, popularity, relativeDay, weeklyVolume } from '../program/analytics'
-import { lifetimeStats, urgencies, weeklyVolumeSeries, type Urgency } from '../program/insights'
+import {
+  fallingLifts,
+  lifetimeStats,
+  untrainedMuscles,
+  urgencies,
+  weeklyVolumeSeries,
+  type Urgency,
+} from '../program/insights'
 import {
   consistency,
   muscleWork,
@@ -13,7 +20,6 @@ import {
   type VolumeLevel,
 } from '../program/metrics'
 import { planExercises } from '../program/plan'
-import { recordCount } from '../program/records'
 import { useStore } from '../store/useStore'
 import { BarChart, Sparkline, WeekBars } from '../ui/charts'
 import { Coach, Segmented, muscleColor } from '../ui/components'
@@ -68,6 +74,7 @@ export function Insights({ plan }: { plan: DayPlan[] }) {
     [plan, sessions, progress, planIds, settings],
   )
   const trends = useMemo(() => recentTrends(done), [done])
+  const falling = useMemo(() => fallingLifts(done), [done])
   const work = useMemo(
     () => muscleWork(sessions, plan, settings.program),
     [sessions, plan, settings.program],
@@ -94,7 +101,11 @@ export function Insights({ plan }: { plan: DayPlan[] }) {
 
   return (
     <>
-      <NeedsAttention alerts={alerts} judging={trends.some((t) => t.points.length >= 5)} />
+      <NeedsAttention
+        alerts={alerts}
+        judging={trends.some((t) => t.points.length >= 5)}
+        falling={falling}
+      />
       <Stronger trends={trends} />
       <EnoughWork report={work} />
       <ShowingUp done={done} />
@@ -112,12 +123,26 @@ function recentTrends(done: SessionLog[]): StrengthTrend[] {
 
 // ---------- needs attention ----------
 
-function NeedsAttention({ alerts, judging }: { alerts: Urgency[]; judging: boolean }) {
+function NeedsAttention({
+  alerts,
+  judging,
+  falling,
+}: {
+  alerts: Urgency[]
+  judging: boolean
+  /** Lifts going down: not stuck, but no reason to carry on as before. */
+  falling: string[]
+}) {
   const openOverlay = useStore((s) => s.openOverlay)
   return (
     <>
       <Question title="Needs attention" />
-      {alerts.length === 0 ? (
+      {alerts.length === 0 && falling.length > 0 ? (
+        <Coach>
+          No lift is stuck, but {falling.length === 1 ? 'one is' : `${falling.length} are`} down:{' '}
+          {falling.map((id) => getExercise(id).name).join(', ')}.
+        </Coach>
+      ) : alerts.length === 0 ? (
         <Coach tone={judging ? 'up' : 'plain'}>
           {judging
             ? 'No lift is stuck. Keep going as you are.'
@@ -197,7 +222,7 @@ function Stronger({ trends }: { trends: StrengthTrend[] }) {
     <>
       <Question title="Am I getting stronger?">
         {judged.length
-          ? `${tally}. Your last three sessions of each lift against three from up to 12 weeks earlier.`
+          ? `${tally}. Your last three sessions of each lift against three earlier ones. Each row says how far apart they are.`
           : trends.length
             ? 'Too early to say. A lift needs six sessions before a change means anything.'
             : 'No lift with a weight has been trained in the last 8 weeks.'}
@@ -244,7 +269,10 @@ function Stronger({ trends }: { trends: StrengthTrend[] }) {
                 {early.map((t) => (
                   <div key={t.exerciseId}>
                     <span>{getExercise(t.exerciseId).name}</span>
-                    <span>needs {plural(t.needed, 'more session')}</span>
+                    <span>
+                      needs {plural(t.needed, 'more session')}
+                      {t.skipped > 0 && ` with a set of ${t.maxReps} reps or fewer`}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -303,11 +331,13 @@ function EnoughWork({ report }: { report: MuscleWorkReport }) {
   const low = rows.filter((m) => m.level === 'low').map((m) => m.muscle)
   const at = (sets: number) => `${Math.min(100, (sets / top) * 100)}%`
 
+  const none = untrainedMuscles(report)
+  const untrained = none.length ? ` No sets for ${none.join(', ')}.` : ''
   const answer = early
     ? `Too early to say: it takes two full weeks. Here is your ${running ? 'week so far' : 'first week'} against the plan.`
     : low.length === 0
-      ? `Yes: every muscle gets at least about 4 sets a week.`
-      : `${rows.length - low.length} of ${rows.length} do. Below about 4 sets a week: ${low.join(', ')}.`
+      ? `Yes: every muscle ${none.length ? 'you train ' : ''}gets at least about 4 sets a week.${untrained}`
+      : `${rows.length - low.length} of ${rows.length} do. Below about 4 sets a week: ${low.join(', ')}.${untrained}`
 
   if (!rows.length) return null
   return (
@@ -429,7 +459,6 @@ function ShowingUp({ done }: { done: SessionLog[] }) {
 
 function Extras({ done }: { done: SessionLog[] }) {
   const life = useMemo(() => lifetimeStats(done), [done])
-  const records = useMemo(() => done.reduce((n, s) => n + recordCount(s), 0), [done])
   const volume = useMemo(() => weeklyVolumeSeries(done, 10), [done])
   const four = volume.slice(-5, -1).reduce((n, w) => n + w.volumeKg, 0)
   return (
@@ -448,7 +477,7 @@ function Extras({ done }: { done: SessionLog[] }) {
         </div>
         <div className="tile">
           <div className="num row" style={{ gap: 6 }}>
-            <Trophy size={17} style={{ color: 'var(--accent-ink)' }} /> {formatCount(records)}
+            <Trophy size={17} style={{ color: 'var(--accent-ink)' }} /> {formatCount(life.prs)}
           </div>
           <div className="label">records</div>
         </div>

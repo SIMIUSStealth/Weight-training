@@ -1,6 +1,6 @@
 import { getExercise } from '../program/exercises'
-import { liftStatus } from '../program/metrics'
-import { formatLoad, incrementsFor, ladderFor, prevRung, type StepSettings } from '../program/ladder'
+import { closestLift } from '../program/metrics'
+import { formatLoad, incrementsFor, ladderFor, prevRung } from '../program/ladder'
 import { useMemo, useState } from 'react'
 import { useStore, type SessionSummary } from '../store/useStore'
 import { BodyModal, todayKey } from '../ui/BodyModal'
@@ -8,38 +8,6 @@ import { daysSince, performBackup } from '../ui/backup'
 import { Coach } from '../ui/components'
 import { formatDecimal, recordLabel, topRecords } from '../ui/format'
 import { ArrowUp, Body, Check, Download, Info, Trophy } from '../ui/icons'
-import type { SessionLog } from '../storage/types'
-
-/** The lift from this workout that's fewest reps short of its next step. */
-function closestLift(
-  session: SessionLog | undefined,
-  sessions: SessionLog[],
-  steps: StepSettings,
-) {
-  let best: { exerciseId: string; left: number; last: number; goal: number; kg: number } | null =
-    null
-  for (const log of session?.exercises ?? []) {
-    if (log.leveledUp || !log.sets.some((s) => s.done)) continue
-    const st = liftStatus(
-      log.exerciseId,
-      sessions,
-      log.slot,
-      undefined,
-      incrementsFor(getExercise(log.exerciseId), steps),
-    )
-    if (!st || st.goalTotal <= 0) continue
-    const left = st.goalTotal - st.lastTotal
-    if (left <= 0 || (best && left >= best.left)) continue
-    best = {
-      exerciseId: log.exerciseId,
-      left,
-      last: st.lastTotal,
-      goal: st.goalTotal,
-      kg: log.weightKg,
-    }
-  }
-  return best
-}
 
 export function Summary({ summary }: { summary: SessionSummary }) {
   const progress = useStore((s) => s.progress)
@@ -50,7 +18,10 @@ export function Summary({ summary }: { summary: SessionSummary }) {
   const resumeSession = useStore((s) => s.resumeSession)
   const sessions = useStore((s) => s.sessions)
   const session = sessions.find((x) => x.id === summary.sessionId)
-  const closest = useMemo(() => closestLift(session, sessions, settings), [session, sessions, settings])
+  const closest = useMemo(
+    () => session && closestLift(session, sessions, settings),
+    [session, sessions, settings],
+  )
   const records = topRecords(summary.prs)
   const prior = useMemo(
     () =>
@@ -200,14 +171,15 @@ export function Summary({ summary }: { summary: SessionSummary }) {
               <div className="row between" style={{ alignItems: 'baseline' }}>
                 <span style={{ fontWeight: 700 }}>{getExercise(closest.exerciseId).name}</span>
                 <span className="small muted" style={{ flexShrink: 0 }}>
-                  {formatLoad(getExercise(closest.exerciseId).equipment, closest.kg)}
+                  {formatLoad(getExercise(closest.exerciseId).equipment, closest.weightKg)}
                 </span>
               </div>
               <div className="small muted" style={{ margin: '2px 0 10px' }}>
-                {closest.last} of {closest.goal} reps. {closest.left} more and it moves up.
+                {closest.lastTotal} of {closest.goalTotal} reps. {closest.goalTotal - closest.lastTotal} more
+                and it moves up.
               </div>
               <div className="bar">
-                <span style={{ width: `${(closest.last / closest.goal) * 100}%` }} />
+                <span style={{ width: `${(closest.lastTotal / closest.goalTotal) * 100}%` }} />
               </div>
             </div>
           </>

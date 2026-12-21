@@ -23,6 +23,9 @@ import type { ExerciseLog, SessionLog, SetLog, ExerciseProgress } from '../stora
 
 // ---------- test builders ----------
 
+/** The day after the sessions below: advice changes once a break sets in. */
+const NEXT_DAY = new Date('2026-01-04T10:00:00Z')
+
 const reps = (...rs: number[]): SetLog[] => rs.map((r) => ({ reps: r, done: true }))
 const secs = (...ss: number[]): SetLog[] => ss.map((s) => ({ seconds: s, done: true }))
 
@@ -393,7 +396,7 @@ describe('computeRecommendation', () => {
     // Last session logged at 8kg hit 3x12; progress now sits on 9kg.
     const sessions = [session('s1', '2026-01-03T10:00:00Z', [repLog('floor-press', 8, reps(12, 12, 12))])]
     const progress: ExerciseProgress = { exerciseId: 'floor-press', currentWeightKg: 9 }
-    const rec = computeRecommendation(floor, progress, sessions)
+    const rec = computeRecommendation(floor, progress, sessions, undefined, NEXT_DAY)
     expect(rec.justLeveledUp).toBe(true)
     expect(rec.coach).toMatch(/expected/i)
   })
@@ -462,16 +465,18 @@ describe('computeRecommendation', () => {
   it('tells you to make an unloaded lift harder once you own the top of the range', () => {
     const wheel = getExercise('ab-wheel-rollout')
     const sessions = [session('s1', '2026-01-01T10:00:00Z', [repLog('ab-wheel-rollout', 0, reps(12, 12, 12))])]
-    const rec = computeRecommendation(wheel, progressFor('ab-wheel-rollout'), sessions)
+    const rec = computeRecommendation(wheel, progressFor('ab-wheel-rollout'), sessions, undefined, NEXT_DAY)
     expect(rec.coach).toMatch(/harder/i)
     const notYet = [session('s1', '2026-01-01T10:00:00Z', [repLog('ab-wheel-rollout', 0, reps(12, 10, 9))])]
-    expect(computeRecommendation(wheel, progressFor('ab-wheel-rollout'), notYet).coach).toBeUndefined()
+    expect(
+      computeRecommendation(wheel, progressFor('ab-wheel-rollout'), notYet, undefined, NEXT_DAY).coach,
+    ).toBeUndefined()
   })
 
   it('names assisted loads in coaching after a level-up', () => {
     const pull = getExercise('pull-up')
     const sessions = [session('s1', '2026-01-01T10:00:00Z', [repLog('pull-up', -10, reps(8, 8, 8))])]
-    const rec = computeRecommendation(pull, { exerciseId: 'pull-up', currentWeightKg: -5 }, sessions)
+    const rec = computeRecommendation(pull, { exerciseId: 'pull-up', currentWeightKg: -5 }, sessions, undefined, NEXT_DAY)
     expect(rec.justLeveledUp).toBe(true)
     expect(rec.coach).toMatch(/5 kg assist/)
   })
@@ -511,7 +516,7 @@ describe('computeRecommendation', () => {
         { exerciseId: 'floor-press', weightKg: 8, sets },
       ]),
     ]
-    const rec = computeRecommendation(floor, progressFor('floor-press'), sessions)
+    const rec = computeRecommendation(floor, progressFor('floor-press'), sessions, undefined, NEXT_DAY)
     expect(rec.effortNote).toMatch(/too easy|reserve/i)
   })
 
@@ -522,7 +527,7 @@ describe('computeRecommendation', () => {
       ]),
     ]
     const note = (s: SessionLog[]) =>
-      computeRecommendation(floor, progressFor('floor-press'), s).effortNote
+      computeRecommendation(floor, progressFor('floor-press'), s, undefined, NEXT_DAY).effortNote
     expect(note(rated(4, undefined, undefined))).toBeUndefined()
     expect(note(rated(4, 4, undefined))).toBeUndefined()
     expect(note(rated(4, 4, 4))).toMatch(/every set/)
@@ -538,8 +543,43 @@ describe('computeRecommendation', () => {
         },
       ]),
     ]
-    const rec = computeRecommendation(floor, progressFor('floor-press'), sessions)
+    const rec = computeRecommendation(floor, progressFor('floor-press'), sessions, undefined, NEXT_DAY)
     expect(rec.effortNote).toBeUndefined()
+  })
+
+  it('says nothing about effort after a break, or on a lift that is stuck', () => {
+    const pulldown = effectiveDef(getExercise('lat-pulldown'), 'b-pull')
+    const at50: ExerciseProgress = { exerciseId: 'lat-pulldown', currentWeightKg: 50 }
+    const weekly = (count: number, rir: number) =>
+      Array.from({ length: count }, (_, i) =>
+        session(`s${i}`, new Date(2026, 10, 4 - 7 * (count - 1 - i), 18).toISOString(), [
+          repLog('lat-pulldown', 50, [10, 8, 8].map((r) => ({ reps: r, rir, done: true }))),
+        ]),
+      )
+    const on = (s: SessionLog[], day: number) =>
+      computeRecommendation(pulldown, at50, s, undefined, new Date(2026, 10, day, 12))
+    expect(on(weekly(3, 4), 5).effortNote).toMatch(/too easy/)
+    expect(on(weekly(3, 4), 5 + 20).effortNote).toBeUndefined() // three weeks off
+    // Mostly at the limit, the last session easy: "ease off" and nothing else.
+    const mixed = [...weekly(6, 0).slice(0, 5), weekly(6, 4)[5]]
+    expect(on(mixed, 5).coach).toMatch(/one lighter week/)
+    expect(on(mixed, 5).effortNote).toBeUndefined()
+  })
+
+  it('after a break, how to come back wins over "just moved up"', () => {
+    const pulldown = effectiveDef(getExercise('lat-pulldown'), 'b-pull')
+    const s = [session('s1', new Date(2026, 6, 1, 18).toISOString(), [repLog('lat-pulldown', 50, reps(10, 10, 10))])]
+    const up: ExerciseProgress = { exerciseId: 'lat-pulldown', currentWeightKg: 55 }
+    const on = (month: number, day: number) =>
+      computeRecommendation(pulldown, up, s, undefined, new Date(2026, month, day, 12))
+    expect(on(6, 3)).toMatchObject({ justLeveledUp: true })
+    expect(on(9, 7)).toMatchObject({
+      justLeveledUp: false,
+      stalled: false,
+      weightKg: 55, // the load itself is left alone
+      coach:
+        'First session after a long break. Start about 10% lighter than your last 50 kg and build back up.',
+    })
   })
 
   it('nudges to leave reps in reserve when every set went to failure', () => {
@@ -553,7 +593,7 @@ describe('computeRecommendation', () => {
         { exerciseId: 'floor-press', weightKg: 8, sets },
       ]),
     ]
-    const rec = computeRecommendation(floor, progressFor('floor-press'), sessions)
+    const rec = computeRecommendation(floor, progressFor('floor-press'), sessions, undefined, NEXT_DAY)
     expect(rec.effortNote).toMatch(/failure|reserve/i)
   })
 })

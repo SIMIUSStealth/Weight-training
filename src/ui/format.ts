@@ -5,6 +5,7 @@
 import { formatSeconds } from '../program/analytics'
 import { getExercise, type ExerciseDef } from '../program/exercises'
 import { formatKg, formatLoad, isRelativeLoad } from '../program/ladder'
+import { isHighRep } from '../program/metrics'
 import { collectBests } from '../program/records'
 import type { PRRecord, SessionLog } from '../storage/types'
 
@@ -33,11 +34,12 @@ export function formatEstimate(kg: number): string {
 }
 
 /**
- * Leg presses: the estimate runs about 15 % high and the sled is unknown, so
- * the app shows how much it moved, never a 1RM in kg.
+ * Lifts whose estimate says how much they moved, but not a 1RM in kg: leg
+ * presses (it runs about 15 % high and the sled is unknown) and lifts done for
+ * more reps than an estimate holds for.
  */
 export function trendOnly(def: ExerciseDef): boolean {
-  return def.id.includes('leg-press')
+  return def.id.includes('leg-press') || isHighRep(def)
 }
 
 /** "14 → 4 kg assist", "4 kg assist → +5 kg", "52 → 59 kg". */

@@ -11,7 +11,7 @@ import { getWeeklyPlan, planSlotFor } from '../program/plan'
 import { WeightStepButton, WeightStepSheet } from '../ui/WeightStep'
 import { computeRecommendation, defaultProgress, isLoaded } from '../program/progression'
 import { getGuide } from '../program/guides'
-import { liftStatus, strengthTrend, type LiftStatus, type StrengthTrend } from '../program/metrics'
+import { isHighRep, liftStatus, strengthTrend, timedTrend, type StrengthTrend } from '../program/metrics'
 import { collectBests } from '../program/records'
 import { setKg } from '../program/sets'
 import {
@@ -38,6 +38,7 @@ import {
   trendOnly,
 } from '../ui/format'
 import { Calculator, ChevronLeft, ChevronRight, Minus, Plus, Trophy } from '../ui/icons'
+import { statusText, type StatusText } from './status-text'
 import type { ExerciseLog, SessionLog, SetLog } from '../storage/types'
 
 const HISTORY_PREVIEW = 6
@@ -82,6 +83,11 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
     () => liftStatus(exerciseId, sessions, slot?.id, undefined, increments),
     [exerciseId, sessions, slot?.id, increments],
   )
+  const trend = useMemo(
+    () =>
+      def.kind === 'time' ? timedTrend(exerciseId, sessions) : strengthTrend(exerciseId, sessions).verdict,
+    [def.kind, exerciseId, sessions],
+  )
   const { main, more } = useMemo(() => liftCharts(def, sessions, history), [def, sessions, history])
 
   const bests = useMemo(() => collectBests(exerciseId, sessions), [exerciseId, sessions])
@@ -116,15 +122,7 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
       </div>
 
       <div className="overlay-body">
-        <StatusCard
-          status={status}
-          started={history.length > 0}
-          justLeveledUp={rec.justLeveledUp}
-          load={loaded ? formatLoad(def.equipment, p.currentWeightKg) : ''}
-          last={history[0]}
-          targetSeconds={isTime ? (p.targetSeconds ?? def.startSeconds ?? 30) : undefined}
-          sets={def.sets}
-        />
+        <StatusCard text={statusText(def, rec, status, trend, history[0]?.best)} />
 
         {/* current setting + adjust */}
         <div className="card">
@@ -259,10 +257,8 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
         ) : null}
 
         {/* the status line above already says the lift's own message */}
-        {rec.coach && status?.state !== 'stuck' && rec.coach !== status?.message && !rec.justLeveledUp && (
-          <Coach tone={rec.stalled ? 'stall' : 'info'}>
-            {rec.coach}
-          </Coach>
+        {rec.coach && !rec.stalled && rec.coach !== status?.message && !rec.justLeveledUp && (
+          <Coach tone="info">{rec.coach}</Coach>
         )}
         {rec.effortNote && <Coach tone="info">{rec.effortNote}</Coach>}
 
@@ -453,69 +449,24 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
 
 // ---------- the state it's in ----------
 
-const STATE_TITLE: Record<LiftStatus['state'], string> = {
-  new: 'Getting started',
-  moving: 'Moving',
-  stuck: 'Stuck',
-  rebuilding: 'Rebuilding after a break',
-}
-
 /** One line on where the lift stands, before anything else on the page. */
-function StatusCard({
-  status,
-  started,
-  justLeveledUp,
-  load,
-  last,
-  targetSeconds,
-  sets,
-}: {
-  status: LiftStatus | null
-  started: boolean
-  justLeveledUp: boolean
-  load: string
-  last?: HistoryRow
-  targetSeconds?: number
-  sets: number
-}) {
-  let title: string
-  let sub: string | undefined
-  let progress: number | undefined
-  if (!started) {
-    title = 'Not started yet'
-    sub = 'Your first session sets the baseline.'
-  } else if (targetSeconds != null) {
-    title = justLeveledUp ? 'Just moved up' : 'Moving'
-    sub = `Hold ${formatSeconds(targetSeconds)} on all ${sets} sets for the next step. Best last time: ${formatSeconds(last?.best ?? 0)}.`
-  } else if (justLeveledUp) {
-    title = `Just moved up to ${load}`
-    sub = `Expect fewer reps at first.${status ? ` ${status.goalTotal} in total is the next step.` : ''}`
-  } else if (status) {
-    title =
-      status.state === 'stuck'
-        ? `Stuck${load ? ` at ${load}` : ''}`
-        : STATE_TITLE[status.state]
-    sub = `${status.lastTotal} of ${status.goalTotal} reps to the next step`
-    progress = status.goalTotal > 0 ? Math.min(1, status.lastTotal / status.goalTotal) : undefined
-  } else {
-    title = 'In progress'
-  }
+function StatusCard({ text }: { text: StatusText }) {
   return (
     <div className="card">
-      <div className="card-title">{title}</div>
-      {sub && (
+      <div className="card-title">{text.title}</div>
+      {text.sub && (
         <div className="small muted" style={{ marginTop: 2 }}>
-          {sub}
+          {text.sub}
         </div>
       )}
-      {progress != null && (
+      {text.progress != null && (
         <div className="bar" style={{ marginTop: 10 }}>
-          <span style={{ width: `${progress * 100}%` }} />
+          <span style={{ width: `${text.progress * 100}%` }} />
         </div>
       )}
-      {!justLeveledUp && (status?.state === 'stuck' || status?.state === 'rebuilding') && (
+      {text.advice && (
         <div className="small" style={{ marginTop: 10, lineHeight: 1.45 }}>
-          {status.message}
+          {text.advice}
         </div>
       )}
     </div>
@@ -580,7 +531,8 @@ interface LiftChart {
 function trendLine(def: ExerciseDef, t: StrengthTrend): string {
   if (t.verdict === 'early' && t.needed === 0) return 'Not trained lately, so there is no current verdict.'
   if (t.verdict === 'early') {
-    return `Too early for a verdict: ${t.needed} more session${t.needed === 1 ? '' : 's'}.`
+    const which = t.skipped ? ` with a set of ${t.maxReps} reps or fewer` : ''
+    return `Too early for a verdict: ${t.needed} more session${t.needed === 1 ? '' : 's'}${which}.`
   }
   const over = t.weeks ? ` over ${t.weeks} week${t.weeks === 1 ? '' : 's'}` : ''
   if (t.basis === 'load' && t.from != null && t.to != null) {
@@ -658,7 +610,11 @@ function liftCharts(
         points: trend.points.map((p) => ({ t: p.t, y: (p.y / base - 1) * 100 })),
         formatY: pct,
         formatTick: pct,
-        note: `0% is ${trend.from != null ? `where you were ${trend.weeks} weeks earlier` : 'your first session'}. A leg press max in kg would be a poor guess, so only the change is shown.`,
+        note: `0% is ${trend.from != null ? `where you were ${trend.weeks} weeks earlier` : 'your first session'}. ${
+          isHighRep(def)
+            ? `From each session’s best set of up to ${trend.maxReps} reps. With so many reps, a max in kg would be a poor guess`
+            : 'A leg press max in kg would be a poor guess'
+        }, so only the change is shown.`,
       }
     } else {
       main = {
@@ -667,7 +623,7 @@ function liftCharts(
         points: trend.points,
         formatY: formatEstimate,
         formatTick: (v) => String(Math.round(v)),
-        note: 'From each session’s best set. A training guide, not a tested max.',
+        note: `From each session’s best set of up to ${trend.maxReps} reps. A training guide, not a tested max.`,
       }
     }
   }

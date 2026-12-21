@@ -332,8 +332,12 @@ export function computeRecommendation(
 
   // Effort signal from last session's reps-in-reserve (proximity to failure is
   // the strongest growth lever for a given volume).
+  // One piece of advice at a time: a stuck lift's already goes by the effort
+  // logged, and after a break an easy session is the point.
+  const status = liftStatusFor(def, sessions, now, increments)
+  const rebuilding = status?.state === 'rebuilding'
   let effortNote: string | undefined
-  if (def.kind === 'reps') {
+  if (def.kind === 'reps' && !rebuilding && status?.state !== 'stuck') {
     const done = doneSets(last)
     const rirs = done.map((s) => s.rir).filter((r): r is number => r != null)
     if (rirs.length) {
@@ -341,7 +345,8 @@ export function computeRecommendation(
       const toFailure = rirs.filter((r) => r === 0).length
       if (hardest >= 4 && rirs.length === done.length) {
         effortNote =
-          'Last time you left 4+ in reserve on every set — too easy to drive much growth. Push to 1–3 reps short of failure, or move up a rung.'
+          'Last time you left 4+ in reserve on every set — too easy to drive much growth. Push to 1–3 reps short of failure' +
+          (loaded && !atTopRung ? ', or move up a rung.' : '.')
       } else if (toFailure >= def.sets) {
         effortNote =
           'Every set went to failure last time. Leaving 1–2 in reserve lets you recover and train this more often — fatigue is the limiter, not heroics.'
@@ -353,8 +358,11 @@ export function computeRecommendation(
   // or was the session whose commit raised the hold target to its current
   // value (unloaded holds) — the level-up stamp is exact, unlike re-deriving
   // it from hold durations, which stays true for every later session too.
+  // After a break that is old news: how to come back matters more.
   let justLeveledUp = false
-  if (loaded) {
+  if (rebuilding) {
+    justLeveledUp = false
+  } else if (loaded) {
     justLeveledUp = last.weightKg < weightKg - 1e-9
   } else if (def.kind === 'time') {
     justLeveledUp = last.leveledUp === true && last.newSeconds === targetSeconds
@@ -362,7 +370,6 @@ export function computeRecommendation(
 
   // Stuck, rebuilding or on its way — one rule for the whole app. A load
   // changed since the last session is a fresh start, whatever came before.
-  const status = liftStatusFor(def, sessions, now, increments)
   const sameLoad = Math.abs(last.weightKg - weightKg) < 1e-9
   const stalled = status?.state === 'stuck' && sameLoad && !justLeveledUp
 
@@ -373,7 +380,9 @@ export function computeRecommendation(
   if (def.kind === 'time' && loaded) {
     headline = `${load} · ${targetSeconds}s × ${def.sets}`
     if (justLeveledUp) {
-      coach = `Up to ${load}. Same ${targetSeconds}s — complete all ${def.sets} rounds to climb again.`
+      coach = atTopRung
+        ? `Up to ${load}, the heaviest bell. Same ${targetSeconds}s for all ${def.sets} rounds.`
+        : `Up to ${load}. Same ${targetSeconds}s — complete all ${def.sets} rounds to climb again.`
     } else if (atTopRung) {
       coach = 'Heaviest bell on the rack for this one — slow the reps down or add a round.'
     }
@@ -384,7 +393,7 @@ export function computeRecommendation(
     }
   } else if (justLeveledUp) {
     headline = `${load} — build back to ${def.repMax}`
-    coach = `Leveled up to ${load}. Reps will drop — that’s expected and correct. Work each set back to ${def.repMax}, then jump again.`
+    coach = `Leveled up to ${load}. Reps will drop — that’s expected and correct. Work each set back to ${def.repMax}${atTopRung ? '; this is the heaviest step' : ', then jump again'}.`
   } else if (stalled) {
     headline = beat ? `Beat ${beat}` : `${repTarget(def)} reps`
     coach = status?.message

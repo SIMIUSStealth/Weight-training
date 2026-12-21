@@ -5,10 +5,12 @@ import { AB_BLOCKS, effectiveDef, getExercise, type ExerciseDef } from './exerci
 import {
   DEFAULT_INCREMENTS,
   formatLoad,
+  incrementsFor,
   isRelativeLoad,
   ladderFor,
   nextRung,
   type Increments,
+  type StepSettings,
 } from './ladder'
 import { muscleShares } from './muscle-map'
 import { dayEntries, getWeeklyPlan, trainingDayCount } from './plan'
@@ -53,6 +55,12 @@ export interface LiftStatus {
   /** Total reps over the scheme's working sets last time, and what levels it up. */
   lastTotal: number
   goalTotal: number
+  /** The working load all of this is about: last session's (kg). */
+  weightKg: number
+  /** A step up, or a new best at the load, within the last few sessions. */
+  progressed: boolean
+  /** Whether that total earns a heavier step: not unloaded, nor at the top. */
+  canClimb: boolean
   /** What to do about a stuck lift, from the effort logged. */
   advice?: 'push-harder' | 'ease-off' | 'log-effort' | 'change-it'
   message?: string
@@ -83,6 +91,8 @@ const BREAK_DAYS = 14
 /** …or without this lift, while training went on (one missed week isn't one). */
 const LIFT_BREAK_DAYS = 28
 const REBUILD_SESSIONS = 2
+/** From here a break costs some strength: start lighter. */
+const LONG_BREAK_DAYS = 21
 
 interface LiftSession {
   at: Date
@@ -94,6 +104,25 @@ interface LiftSession {
 }
 
 const sumBest = (reps: number[], n: number) => reps.slice(0, n).reduce((a, b) => a + b, 0)
+
+/** How to do the first session after a break, in terms of what the lift has. */
+function breakAdvice(def: ExerciseDef, kg: number, long: boolean): string {
+  const last = formatLoad(def.equipment, kg)
+  if (last === 'Bodyweight') {
+    return long
+      ? 'First session after a long break. Do fewer reps than last time and build back up.'
+      : 'First session after a break. Stop 2–3 reps short of failure.'
+  }
+  if (!long) {
+    return `First session after a break. Start with your last load, ${last}, and leave 2–3 reps in reserve.`
+  }
+  const start = !isRelativeLoad(def.equipment)
+    ? `about 10% lighter than your last ${last}`
+    : kg < 0
+      ? `with a little more help than last time (${last})`
+      : `with less added weight than last time (${last})`
+  return `First session after a long break. Start ${start} and build back up.`
+}
 
 /** The same, for an exercise already resolved to its slot's scheme. */
 export function liftStatusFor(
@@ -175,9 +204,8 @@ export function liftStatusFor(
   // the count toward it only fills up when every set is there.
   const lastTotal = sumBest(last.reps.map((r) => Math.min(r, def.repMax)), def.sets)
   const goalTotal = def.sets * def.repMax
-  const loaded = def.equipment !== 'none'
   const ownDef = last.log.slot ? effectiveDef(getExercise(def.id), last.log.slot) : def
-  const canClimb = loaded && nextRung(kg, ladderFor(def.equipment, increments)) > kg + 1e-9
+  const canClimb = def.equipment !== 'none' && nextRung(kg, ladderFor(def.equipment, increments)) > kg + 1e-9
   const steppingUp =
     !!last.log.leveledUp ||
     (canClimb && last.reps.filter((r) => r >= ownDef.repMax).length >= ownDef.sets)
@@ -190,9 +218,20 @@ export function liftStatusFor(
     daysSinceProgress: Math.max(0, calendarDays(run[progressAt].at, now)),
     lastTotal,
     goalTotal,
+    weightKg: kg,
+    canClimb,
+    progressed:
+      steppingUp ||
+      (run.length - 1 - progressAt < STUCK_SINCE_BEST &&
+        (progressAt > 0 || (!!before && kg > before.log.weightKg + 1e-9))),
   }
-  if (loaded && lastTotal < goalTotal) {
+  if (canClimb && lastTotal < goalTotal) {
     out.message = `${lastTotal} of ${goalTotal} reps to the next step.`
+  }
+  // On a break now, whatever the last session did: the next is the first back.
+  if (sinceBreak === 0) {
+    const message = breakAdvice(def, kg, calendarDays(last.at, now) >= LONG_BREAK_DAYS)
+    return { ...out, state: 'rebuilding', message }
   }
   if (steppingUp) return { ...out, message: undefined }
 
@@ -202,16 +241,11 @@ export function liftStatusFor(
   }
 
   if (sinceBreak <= REBUILD_SESSIONS) {
-    const longBreak = calendarDays(last.at, now) >= 21
     return {
       ...out,
       state: 'rebuilding',
       message:
-        sinceBreak > 0
-          ? 'Just back from a break. Leave 2–3 reps in reserve; the reps usually return within a few sessions.'
-          : longBreak
-            ? 'First session after a long break. Start about 10% lighter and build back up.'
-            : 'First session after a break. Start with your last load and leave 2–3 reps in reserve.',
+        'Just back from a break. Leave 2–3 reps in reserve; the reps usually return within a few sessions.',
     }
   }
 
@@ -259,10 +293,60 @@ export function liftStatusFor(
       `${flat} Most sets had 2 or more reps left: take them to 1–2 short of failure.`,
     )
   }
+  const week = load === 'Bodyweight' ? 'one easier week with fewer reps' : 'one lighter week'
   return stuck(
     'ease-off',
-    `${flat} Your sets are already hard: take one lighter week, then build back up.`,
+    `${flat} Your sets are already hard: take ${week}, then build back up.`,
   )
+}
+
+/**
+ * Whether timed work is getting longer (or heavier): 'up' with a level-up or a
+ * new best in the last 4 sessions, 'down' when the best of the last 3 is under
+ * that of the 3 before by more than a tenth, or at a lighter load.
+ */
+export function timedTrend(exerciseId: string, sessions: SessionLog[]): 'up' | 'down' | 'flat' {
+  const done = chronological(sessions).flatMap((s) => {
+    const log = s.exercises.find((e) => e.exerciseId === exerciseId && e.sets.some((x) => x.done))
+    if (!log) return []
+    const best = Math.max(...workingSets(log).map((x) => x.seconds ?? 0))
+    return [{ kg: log.weightKg, best, leveledUp: !!log.leveledUp }]
+  })
+  type Point = (typeof done)[number]
+  const top = (some: Point[]) =>
+    some.reduce((a, b) => (b.kg > a.kg || (b.kg === a.kg && b.best > a.best) ? b : a))
+  if (done.length >= 4) {
+    const now = top(done.slice(-3))
+    const then = top(done.slice(-6, -3))
+    if (now.kg < then.kg || (now.kg === then.kg && now.best < then.best * 0.9)) return 'down'
+  }
+  const beaten = (i: number) => {
+    const old = top(done.slice(0, i))
+    return done[i].kg > old.kg || (done[i].kg === old.kg && done[i].best > old.best)
+  }
+  for (let i = done.length - 1; i >= Math.max(0, done.length - 4); i--) {
+    if (done[i].leveledUp || (i > 0 && beaten(i))) return 'up'
+  }
+  return 'flat'
+}
+
+/** The lift of a session that is fewest reps short of its next step, if any. */
+export function closestLift(
+  session: SessionLog,
+  sessions: SessionLog[],
+  steps: StepSettings,
+  now: Date = new Date(),
+): LiftStatus | null {
+  let best: LiftStatus | null = null
+  const left = (s: LiftStatus) => s.goalTotal - s.lastTotal
+  for (const log of session.exercises) {
+    if (log.leveledUp || !log.sets.some((s) => s.done)) continue
+    const increments = incrementsFor(getExercise(log.exerciseId), steps)
+    const st = liftStatus(log.exerciseId, sessions, log.slot, now, increments)
+    if (!st?.canClimb || left(st) <= 0 || (best && left(st) >= left(best))) continue
+    best = st
+  }
+  return best
 }
 
 // ---------- 2. Am I getting stronger? ----------
@@ -287,6 +371,10 @@ export interface StrengthTrend {
   verdict: 'up' | 'steady' | 'down' | 'early'
   /** Sessions still needed before a verdict (verdict 'early'). */
   needed: number
+  /** Sessions that can't count: every set was over `maxReps`. */
+  skipped: number
+  /** The most reps a set can have and still say something about a max. */
+  maxReps: number
 }
 
 const DAY_MS = 86_400_000
@@ -297,6 +385,16 @@ const TREND_STALE_DAYS = 8 * 7
 const STEADY_PCT = 5
 /** Beyond this many reps an estimated 1RM is mostly the formula talking. */
 const MAX_E1RM_REPS = 12
+/** …but a lift trained above that is followed up to here, as a % only. */
+const MAX_HIGH_REPS = 20
+
+/**
+ * Whether a lift's range tops out where an estimate in kg would be a guess:
+ * its change still shows, the kg never do.
+ */
+export function isHighRep(def: ExerciseDef): boolean {
+  return getExercise(def.id).repMax > MAX_E1RM_REPS
+}
 
 /**
  * Median of the last 3 sessions against the median of the 3 consecutive ones
@@ -317,33 +415,42 @@ export function strengthTrend(
     points: [],
     verdict: 'early',
     needed: 0,
+    skipped: 0,
+    maxReps: isHighRep(def) ? MAX_HIGH_REPS : MAX_E1RM_REPS,
   }
   // Holds and unloaded lifts have no load to follow, however long they're done.
   if (!byLoad && !tracksOneRM(def)) return out
 
+  let trained: Date | undefined
   for (const s of chronological(sessions)) {
     let y: number | undefined
+    let did = false
     for (const log of s.exercises) {
       if (log.exerciseId !== exerciseId) continue
       const done = log.sets.filter((x) => x.done && (x.reps ?? 0) > 0)
       if (!done.length) continue
+      did = true
       if (byLoad) {
         y = Math.max(y ?? -Infinity, log.weightKg)
         continue
       }
       for (const set of done) {
-        if (set.reps! > MAX_E1RM_REPS) continue
+        if (set.reps! > out.maxReps) continue
         const est = epley1RM(setKg(log, set), set.reps!)
         if (est > 0) y = Math.max(y ?? 0, est)
       }
     }
+    if (did) trained = new Date(s.completedAt!)
     if (y !== undefined) out.points.push({ t: Date.parse(s.completedAt!), y })
+    else if (did) out.skipped += 1
   }
 
   const n = out.points.length
   const latest = out.points[n - 1]
-  if (latest && calendarDays(new Date(latest.t), now) > TREND_STALE_DAYS) return out
+  if (trained && calendarDays(trained, now) > TREND_STALE_DAYS) return out
   if (n < TREND_SESSIONS) return { ...out, needed: TREND_SESSIONS - n }
+  // Still trained, but not with a set that counts: one would give a verdict.
+  if (calendarDays(new Date(latest.t), now) > TREND_STALE_DAYS) return { ...out, needed: 1 }
 
   const recentAt = out.points[n - 2].t
   const target = recentAt - TREND_BACK_DAYS * DAY_MS

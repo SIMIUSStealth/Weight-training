@@ -2,14 +2,17 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ALL_EXERCISES, effectiveDef, getExercise } from './exercises'
 import { incrementsFor } from './ladder'
 import {
+  closestLift,
   consistency,
   goalForWeek,
-  liftStatus,
   goalsAfterPlanEdit,
+  isHighRep,
+  liftStatus,
   liftStatusFor,
   MUSCLE_GROUPS,
   muscleWork,
   strengthTrend,
+  timedTrend,
   volumeLevel,
   withWeeklyGoal,
 } from './metrics'
@@ -25,11 +28,11 @@ import {
   type Settings,
 } from '../storage/types'
 
-// Everything is in local time, so the suite holds in any time zone.
-const NOW = new Date(2026, 11, 23, 12) // Wed 23 Dec 2026
 // The app has no Node types; the tests run in Node.
 declare const process: { env: Record<string, string | undefined> }
 
+// Everything is in local time, so the suite holds in any time zone.
+const NOW = new Date(2026, 11, 23, 12) // Wed 23 Dec 2026
 const ago = (days: number, hour = 18) => new Date(2026, 11, 23 - days, hour)
 
 let n = 0
@@ -255,6 +258,48 @@ describe('liftStatus', () => {
     expect(liftStatus('push-up', push, 'a-press', NOW)?.message).toMatch(/at bodyweight\./)
   })
 
+  it('after a long break says so even when the last session earned a step up', () => {
+    const earned = [at(50, 98, 10, 10, 10)]
+    expect(status(earned)).toMatchObject({ state: 'rebuilding' })
+    expect(status(earned)?.message).toMatch(/^First session after a long break\. Start about 10% lighter/)
+    expect(status([at(50, 5, 10, 10, 10)])?.message).toBeUndefined()
+  })
+
+  it('gives break advice in terms of what the lift has', () => {
+    const after = (id: string, kg: number, days: number) =>
+      liftStatus(id, [sess(ago(days), [log(id, kg, reps(8, 7, 6))])], undefined, NOW)?.message
+    for (const days of [15, 40]) {
+      expect(after('ab-wheel-rollout', 0, days)).not.toMatch(/load|lighter|%|weight/)
+      expect(after('push-up', 0, days)).not.toMatch(/load|lighter|%|weight/)
+    }
+    expect(after('pull-up', -10, 40)).toMatch(/a little more help than last time \(10 kg assist\)/)
+    expect(after('pull-up', 5, 40)).toMatch(/less added weight/)
+    expect(after('bench-press', 60, 40)).toMatch(/10% lighter than your last 60 kg/)
+    expect(after('bench-press', 60, 15)).toMatch(/your last load, 60 kg/)
+  })
+
+  it('tells real progress from merely not being stuck', () => {
+    const progressed = (s: SessionLog[]) => status(s)?.progressed
+    expect(progressed(flat(3))).toBe(false)
+    expect(progressed(weekly([9, 8, 8], [10, 8, 8], [10, 8, 8]))).toBe(true) // a new best
+    expect(progressed([at(45, 15, 9, 8, 8), at(50, 8, 8, 8, 8), at(50, 1, 8, 8, 8)])).toBe(true) // a step up
+    expect(progressed([at(80, 15, 9, 8, 8), at(55, 8, 9, 8, 8), at(55, 1, 9, 8, 8)])).toBe(false) // a step down
+    expect(progressed(weekly([9, 8, 8], [10, 8, 8], [10, 8, 8], [9, 8, 8], [9, 8, 8], [9, 8, 8]))).toBe(false)
+  })
+
+  it('knows the load it is about, and whether there is a step above it', () => {
+    expect(status(flat(3))).toMatchObject({ weightKg: 50, canClimb: true })
+    const wheel = liftStatus('ab-wheel-rollout', [sess(ago(1), [log('ab-wheel-rollout', 0, reps(12, 12, 11))])], undefined, NOW)
+    expect(wheel).toMatchObject({ lastTotal: 35, goalTotal: 36, canClimb: false })
+    expect(wheel?.message).toBeUndefined()
+    // On the heaviest step, or typed past it.
+    for (const kg of [400, 410]) {
+      const top = status([at(kg, 1, 10, 8, 8)])
+      expect(top?.canClimb).toBe(false)
+      expect(top?.message).toBeUndefined()
+    }
+  })
+
   it('gives the coach and the metric one answer, session after session', () => {
     const rows = [[8, 7, 7], [9, 7, 7], [9, 8, 7], [9, 8, 7], [9, 8, 7], [9, 7, 7], [9, 8, 7], [9, 8, 8], [10, 8, 8]]
     const all = weekly(...rows)
@@ -270,6 +315,45 @@ describe('liftStatus', () => {
       return st.state
     })
     expect(seen).toEqual(['new', 'new', 'moving', 'moving', 'moving', 'moving', 'stuck', 'moving', 'moving'])
+  })
+})
+
+describe('closestLift', () => {
+  const closest = (...exercises: ExerciseLog[]) => {
+    const s = sess(ago(0), exercises)
+    return closestLift(s, [s], {}, NOW)
+  }
+  it('is the lift fewest reps from a heavier step', () => {
+    const pulldown = log('lat-pulldown', 50, reps(10, 9, 9), { slot: 'b-pull' })
+    const bench = log('bench-press', 40, reps(8, 8, 7))
+    expect(closest(pulldown, bench)).toMatchObject({ exerciseId: 'bench-press', weightKg: 40, lastTotal: 23, goalTotal: 24 })
+  })
+  it('promises nothing where there is no heavier step', () => {
+    expect(closest(log('ab-wheel-rollout', 0, reps(12, 12, 11)))).toBeNull()
+    expect(closest(log('lat-pulldown', 400, reps(10, 10, 9), { slot: 'b-pull' }))).toBeNull()
+    expect(closest(log('plank', 0, [{ seconds: 29, done: true }]))).toBeNull()
+    expect(closest(log('bench-press', 40, reps(8, 8, 8), { leveledUp: true }))).toBeNull()
+  })
+})
+
+describe('timedTrend', () => {
+  const plank = (...rows: number[]) =>
+    rows.map((s, i) => sess(ago(7 * (rows.length - i)), [log('plank', 0, [{ seconds: s, done: true }])]))
+  it('is up only with a new best or a level-up in the last 4 sessions', () => {
+    expect(timedTrend('plank', plank(30, 35))).toBe('up')
+    expect(timedTrend('plank', plank(40))).toBe('flat')
+    expect(timedTrend('plank', plank(30, 40, 40, 40, 40, 40))).toBe('flat')
+    const levelled = plank(30, 30)
+    levelled[1].exercises[0].leveledUp = true
+    expect(timedTrend('plank', levelled)).toBe('up')
+  })
+  it('is down when the last three fall short of the three before', () => {
+    expect(timedTrend('plank', plank(60, 60, 60, 40, 40, 40))).toBe('down')
+    expect(timedTrend('plank', plank(60, 60, 60, 57, 56, 57))).toBe('flat')
+    const swing = [20, 20, 20, 16, 16, 16].map((kg, i) =>
+      sess(ago(7 * (6 - i)), [log('kb-swing', kg, [{ seconds: 30, done: true }])]),
+    )
+    expect(timedTrend('kb-swing', swing)).toBe('down')
   })
 })
 
@@ -294,6 +378,29 @@ describe('strengthTrend', () => {
     expect(trend([bench(1, 60, 13, 20)]).points).toEqual([])
     expect(trend([bench(1, 60, 20, 12)]).points[0].y).toBeCloseTo(84)
     expect(trend([bench(1, 100, 1)]).points[0].y).toBe(100)
+  })
+
+  it('follows a lift done for more than 12 reps on sets of up to 20', () => {
+    const calves = [16, 16, 17, 18, 19, 20].map((r, i) =>
+      sess(ago(36 - 7 * i), [log('machine-calf-raise', 40, reps(r, r - 1, r - 2))]),
+    )
+    expect(trend(calves, 'machine-calf-raise')).toMatchObject({ verdict: 'up', maxReps: 20, skipped: 0 })
+    // 12/12/12 to 15/15/9 at the same load is not a decline.
+    const shrug = [[12, 12, 12], [12, 12, 12], [12, 12, 12], [15, 15, 9], [15, 15, 9], [15, 15, 9]].map(
+      (rs, i) => sess(ago(36 - 7 * i), [log('db-shrug', 20, reps(...rs))]),
+    )
+    expect(trend(shrug, 'db-shrug').verdict).toBe('up')
+    expect(['machine-calf-raise', 'db-shrug', 'bench-press', 'lat-pulldown'].map((id) => isHighRep(getExercise(id)))).toEqual([
+      true, true, false, false,
+    ])
+  })
+
+  it('owns up to sessions whose every set was over the limit', () => {
+    const s = [4, 3, 2, 1, 0].map((w) => weeksAgo(w, 40, w > 1 ? 10 : 15))
+    expect(trend(s)).toMatchObject({ verdict: 'early', needed: 3, skipped: 2, maxReps: 12 })
+    // Judged once, then only light sets for months: not "not trained lately".
+    const light = [...[25, 24, 23, 22, 21, 20].map((w) => weeksAgo(w, 60, 10)), weeksAgo(0, 30, 20)]
+    expect(trend(light)).toMatchObject({ verdict: 'early', needed: 1, skipped: 1 })
   })
 
   it('ignores reps in reserve', () => {
