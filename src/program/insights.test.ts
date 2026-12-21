@@ -277,6 +277,18 @@ describe('urgencies', () => {
     }
   })
 
+  it('knows when a machine with its own steps has no heavier one left', () => {
+    const progress = { 'lat-pulldown': { exerciseId: 'lat-pulldown', currentWeightKg: 397 } }
+    const flat = [29, 22, 15, 8, 1].map((n) =>
+      sess(`s${n}`, daysAgo(n, NOW), 'lat-pulldown', 397, reps(10, 10, 10)),
+    )
+    const steps = { loadSteps: { 'lat-pulldown': { kg: 10, from: 7 } } } // 7, 17 … 397
+    const alerts = (s?: typeof steps) =>
+      kinds(urgencies(plan, flat, progress, ['lat-pulldown'], NOW, undefined, undefined, s))
+    expect(alerts(steps)).toContain('stalled')
+    expect(alerts()).not.toContain('stalled')
+  })
+
   it('flags a planned muscle from 14 days without a set, helpers included', () => {
     const chest = sess('c', daysAgo(2, NOW), 'bench-press', 30, reps(8))
     const calves = (n: number) => sess('b', daysAgo(n, NOW), 'machine-calf-raise', 35, reps(12))

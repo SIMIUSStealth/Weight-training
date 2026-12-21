@@ -8,6 +8,7 @@ import {
   type ExerciseDef,
 } from '../program/exercises'
 import { getWeeklyPlan, planSlotFor } from '../program/plan'
+import { WeightStepButton, WeightStepSheet } from '../ui/WeightStep'
 import { computeRecommendation, defaultProgress, isLoaded } from '../program/progression'
 import { getGuide } from '../program/guides'
 import { liftStatus, strengthTrend, type LiftStatus, type StrengthTrend } from '../program/metrics'
@@ -22,7 +23,7 @@ import {
   ladderFor,
   nextRung,
   prevRung,
-  resolveIncrements,
+  incrementsFor,
 } from '../program/ladder'
 import { exerciseSeries, exerciseUsage, formatSeconds, relativeDay } from '../program/analytics'
 import { useStore } from '../store/useStore'
@@ -52,6 +53,7 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
   const closeOverlay = useStore((s) => s.closeOverlay)
 
   const [swapTo, setSwapTo] = useState<ExerciseDef | null>(null)
+  const [stepping, setStepping] = useState(false)
   const [typing, setTyping] = useState(false)
   const [allHistory, setAllHistory] = useState(false)
 
@@ -62,8 +64,8 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
   const p = progress[exerciseId] ?? defaultProgress(def)
   const options = slot ? slotOptions(slot.id) : []
   const increments = useMemo(
-    () => resolveIncrements(settings.increments),
-    [settings.increments],
+    () => incrementsFor(def, settings),
+    [def, settings],
   )
   const ladder = ladderFor(def.equipment, increments)
   const loaded = isLoaded(def)
@@ -77,8 +79,8 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
   const history = useMemo(() => liftHistory(exerciseId, sessions), [exerciseId, sessions])
   const usage = useMemo(() => exerciseUsage(sessions), [sessions])
   const status = useMemo(
-    () => liftStatus(exerciseId, sessions, slot?.id),
-    [exerciseId, sessions, slot?.id],
+    () => liftStatus(exerciseId, sessions, slot?.id, undefined, increments),
+    [exerciseId, sessions, slot?.id, increments],
   )
   const { main, more } = useMemo(() => liftCharts(def, sessions, history), [def, sessions, history])
 
@@ -202,6 +204,7 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
               </div>
             )}
           </div>
+          <WeightStepButton def={def} onClick={() => setStepping(true)} />
           {def.holdNote && (
             <div className="tiny muted" style={{ marginTop: 8 }}>
               {def.holdNote}
@@ -415,6 +418,7 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
           }}
         />
       )}
+      {stepping && <WeightStepSheet def={def} onClose={() => setStepping(false)} />}
       {swapTo && slot && (
         <Modal title={`Swap to ${swapTo.name}?`} onClose={() => setSwapTo(null)}>
           <p className="small muted" style={{ marginTop: 0 }}>

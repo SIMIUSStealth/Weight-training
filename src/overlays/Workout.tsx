@@ -17,12 +17,12 @@ import {
 import {
   formatKg,
   formatLoad,
+  incrementsFor,
   isTopRung,
   ladderFor,
   nextRung,
   platesPerSide,
   prevRung,
-  resolveIncrements,
   warmupSets,
 } from '../program/ladder'
 import { formatSeconds } from '../program/analytics'
@@ -33,6 +33,7 @@ import { setsLogged } from '../program/session'
 import { lastNote, setKg } from '../program/sets'
 import { useStore } from '../store/useStore'
 import { GuideLink, MuscleChip, WeightPad } from '../ui/components'
+import { WeightStepButton, WeightStepSheet } from '../ui/WeightStep'
 import {
   Calculator,
   Check,
@@ -72,7 +73,7 @@ function Clock({ since }: { since: string | null }) {
 
 type Sheet =
   | null
-  | { name: 'overview' | 'add' | 'swap' | 'finish' | 'discard' | 'history' }
+  | { name: 'overview' | 'add' | 'swap' | 'finish' | 'discard' | 'history' | 'step' }
   | { name: 'weight'; setIndex: number | null }
 
 export function Workout() {
@@ -113,8 +114,8 @@ export function Workout() {
   // As its slot runs it — Session A's chest press is 3 × 8, rest 90 s.
   const def = exLog ? effectiveDef(getExercise(exLog.exerciseId), exLog.slot) : null
   const increments = useMemo(
-    () => resolveIncrements(settings.increments),
-    [settings.increments],
+    () => (def ? incrementsFor(def, settings) : undefined),
+    [def, settings],
   )
   const rec = useMemo(
     () =>
@@ -667,8 +668,11 @@ export function Workout() {
             else setSetWeight(def.id, padSet, kg)
             setSheet(null)
           }}
-        />
+        >
+          <WeightStepButton def={def} onClick={() => setSheet({ name: 'step' })} />
+        </WeightPad>
       )}
+      {sheet?.name === 'step' && <WeightStepSheet def={def} onClose={() => setSheet(null)} />}
       {sheet?.name === 'finish' && (
         <FinishSheet onClose={() => setSheet(null)} />
       )}

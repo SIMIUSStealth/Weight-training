@@ -22,7 +22,7 @@ import {
   selectedForSlot,
   type DayEntry,
 } from '../program/plan'
-import { formatLoad, resolveIncrements, type Increments } from '../program/ladder'
+import { formatLoad, incrementsFor } from '../program/ladder'
 import {
   MAX_SETS,
   applyProgression,
@@ -386,7 +386,7 @@ function commitActive(
   active: SessionLog,
   sessions: SessionLog[],
   progress: Record<string, ExerciseProgress>,
-  increments: Increments,
+  settings: Settings,
 ): CommitResult {
   const newProgress: Record<string, ExerciseProgress> = { ...progress }
   const levelUps: LevelUp[] = []
@@ -418,7 +418,7 @@ function commitActive(
     // A session from before an exercise had a progress row (e.g. imported)
     // commits against its defaults.
     const before = newProgress[log.exerciseId] ?? defaultProgress(def)
-    const res = applyProgression(def, before, log, increments)
+    const res = applyProgression(def, before, log, incrementsFor(def, settings))
     newProgress[log.exerciseId] = res.progress
 
     const nudge = assessStartWeight(def, log, hadPrior)
@@ -771,7 +771,7 @@ export const useStore = create<StoreState>((set, get) => ({
       activeSession,
       sessions,
       progress,
-      resolveIncrements(get().settings.increments),
+      get().settings,
     )
     if (r.committedExercises.length === 0) {
       // nothing was actually performed — discard the empty session
@@ -828,7 +828,7 @@ export const useStore = create<StoreState>((set, get) => ({
       activeSession,
       sessions,
       progress,
-      resolveIncrements(get().settings.increments),
+      get().settings,
     )
     // Nothing performed yet → nothing to commit; leave the workout as-is.
     if (r.committedExercises.length === 0) return null

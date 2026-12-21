@@ -1,6 +1,6 @@
 import { getExercise } from '../program/exercises'
 import { liftStatus } from '../program/metrics'
-import { formatLoad, ladderFor, prevRung, resolveIncrements } from '../program/ladder'
+import { formatLoad, incrementsFor, ladderFor, prevRung, type StepSettings } from '../program/ladder'
 import { useMemo, useState } from 'react'
 import { useStore, type SessionSummary } from '../store/useStore'
 import { BodyModal, todayKey } from '../ui/BodyModal'
@@ -11,12 +11,22 @@ import { ArrowUp, Body, Check, Download, Info, Trophy } from '../ui/icons'
 import type { SessionLog } from '../storage/types'
 
 /** The lift from this workout that's fewest reps short of its next step. */
-function closestLift(session: SessionLog | undefined, sessions: SessionLog[]) {
+function closestLift(
+  session: SessionLog | undefined,
+  sessions: SessionLog[],
+  steps: StepSettings,
+) {
   let best: { exerciseId: string; left: number; last: number; goal: number; kg: number } | null =
     null
   for (const log of session?.exercises ?? []) {
     if (log.leveledUp || !log.sets.some((s) => s.done)) continue
-    const st = liftStatus(log.exerciseId, sessions, log.slot)
+    const st = liftStatus(
+      log.exerciseId,
+      sessions,
+      log.slot,
+      undefined,
+      incrementsFor(getExercise(log.exerciseId), steps),
+    )
     if (!st || st.goalTotal <= 0) continue
     const left = st.goalTotal - st.lastTotal
     if (left <= 0 || (best && left >= best.left)) continue
@@ -33,17 +43,14 @@ function closestLift(session: SessionLog | undefined, sessions: SessionLog[]) {
 
 export function Summary({ summary }: { summary: SessionSummary }) {
   const progress = useStore((s) => s.progress)
-  // Select the raw setting — a selector returning a fresh object each call
-  // would re-render forever.
-  const storedIncrements = useStore((s) => s.settings.increments)
-  const increments = resolveIncrements(storedIncrements)
+  const settings = useStore((s) => s.settings)
   const setExerciseWeight = useStore((s) => s.setExerciseWeight)
   const setTab = useStore((s) => s.setTab)
   const closeOverlay = useStore((s) => s.closeOverlay)
   const resumeSession = useStore((s) => s.resumeSession)
   const sessions = useStore((s) => s.sessions)
   const session = sessions.find((x) => x.id === summary.sessionId)
-  const closest = useMemo(() => closestLift(session, sessions), [session, sessions])
+  const closest = useMemo(() => closestLift(session, sessions, settings), [session, sessions, settings])
   const records = topRecords(summary.prs)
   const prior = useMemo(
     () =>
@@ -221,7 +228,7 @@ export function Summary({ summary }: { summary: SessionSummary }) {
               const def = getExercise(n.exerciseId)
               const cur = progress[n.exerciseId]?.currentWeightKg ?? def.startWeightKg
               if (n.kind === 'too_heavy') {
-                const drop = prevRung(cur, ladderFor(def.equipment, increments))
+                const drop = prevRung(cur, ladderFor(def.equipment, incrementsFor(def, settings)))
                 return (
                   <div className="card" key={n.exerciseId}>
                     <div style={{ fontWeight: 700, marginBottom: 4 }}>{def.name}</div>

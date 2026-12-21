@@ -63,8 +63,9 @@ export function Insights({ plan }: { plan: DayPlan[] }) {
         new Date(),
         settings.program,
         settings.weeklyGoals,
+        settings,
       ),
-    [plan, sessions, progress, planIds, settings.program, settings.weeklyGoals],
+    [plan, sessions, progress, planIds, settings],
   )
   const trends = useMemo(() => recentTrends(done), [done])
   const work = useMemo(

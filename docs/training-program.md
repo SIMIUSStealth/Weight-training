@@ -195,13 +195,18 @@ and progression only ever moves to the **adjacent rung**:
 |---|---|---|
 | Barbell | everything on the bar, bar included | 20 kg up, in the gym's smallest jump (2,5 or 5 kg) |
 | Dumbbells | **one** dumbbell | the rack's step (1, 2 or 2,5 kg) |
-| Machines & cables | the stack (cable flies: one stack); T-bar row: plates loaded | one pin hole (2,5 or 5 kg) |
+| Machines & cables | the stack (cable flies: one stack); T-bar row: plates loaded | one pin hole (2,5 or 5 kg, or the machine's own step) |
 | Kettlebells | the bell | 4, 6, 8 … 24, 28, 32, 36, 40, 48 kg |
 | Bodyweight lifts (push-ups, bench dips, back extension) | weight **added** — 0 = bodyweight | +2,5 kg steps |
 | Assisted lifts (pull-up, dip) | **minus** = assisted-machine help, 0 = bodyweight, **plus** = belt | the machine's step (2, 2,5 or 5 kg) → 0 → +2,5 kg steps |
 | Unloaded (ab wheel, hanging leg raise, plank) | nothing | — |
 
-The four gym-specific step sizes are set once in **Settings → Gym equipment**.
+The four gym-specific step sizes are set in **Settings → Gym equipment**. A machine
+or cable exercise whose stack differs can have its own step (1,25, 2,5, 5, 7 or
+10 kg) and lightest weight, e.g. 7, 12, 17 …: set it on the exercise's page, or
+from the weight keypad during a workout. It is kept per exercise, so two exercises
+on one stack are each set once. A load that isn't on the new ladder stays until it
+next changes, then moves to a weight the machine has.
 
 ---
 

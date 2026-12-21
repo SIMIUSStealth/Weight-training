@@ -3,7 +3,7 @@
 // re-imported as a backup.
 
 import type { BlockId } from '../program/exercises'
-import type { Increments } from '../program/ladder'
+import type { Increments, LoadStep } from '../program/ladder'
 
 /**
  * One weekday in the weekly plan. A day runs a set of routine blocks (the
@@ -158,6 +158,11 @@ export interface Settings {
   weeklyGoals?: { from: string; goal: number }[]
   /** Your gym's weight steps (dumbbell rack, barbell, machines/cables). */
   increments?: Partial<Increments>
+  /**
+   * Machine and cable exercises whose stack has its own steps, by exercise id.
+   * Missing (or invalid) = the gym's step above. Read through incrementsFor.
+   */
+  loadSteps?: Record<string, LoadStep>
   /** Keep the screen on while a workout is open. Missing = on. */
   keepAwake?: boolean
   /** Schema version, for future migrations. */
