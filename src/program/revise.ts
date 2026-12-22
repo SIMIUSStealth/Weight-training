@@ -128,10 +128,8 @@ export function reviseSession(
       rows.push(overruled ? start : now.row)
     } else {
       // Something newer decides the load. A session that started from this
-      // one's row now starts from the corrected one, so deleting it too
-      // doesn't bring back a load nothing earned. Only the latest session of a
-      // lift can be edited up.
-      if (edited && higher(now.row, was.row)) continue
+      // one's row now starts from the corrected one, so deleting it too brings
+      // back what this one earned as it now stands.
       const follows = (e: ExerciseLog) => e.exerciseId === exerciseId && e.before?.setBy === id
       const heir = next.find((s) => s.id !== id && s.exercises.some(follows))
       if (!heir) continue

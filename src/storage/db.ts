@@ -316,6 +316,10 @@ function isSession(s: SessionLog): boolean {
   )
 }
 
+const isGoals = (goals: Settings['weeklyGoals']) =>
+  goals === undefined ||
+  (Array.isArray(goals) && goals.every((g) => isDate(g?.from) && typeof g.goal === 'number'))
+
 /** Throw, saying why, unless `file` is a complete backup. */
 export function checkBackup(file: BackupFile): void {
   if (!file || file.app !== 'iron-ladder') {
@@ -332,6 +336,7 @@ export function checkBackup(file: BackupFile): void {
     typeof settings !== 'object' ||
     settings === null ||
     Array.isArray(settings) ||
+    !isGoals(settings.weeklyGoals) ||
     (open != null && (!isSession(open) || !!open.completedAt || !open.exercises.length))
   ) {
     throw new Error('Backup file is incomplete or corrupted — nothing was changed.')

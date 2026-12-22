@@ -549,6 +549,9 @@ describe('restoring a file that isn’t quite right', () => {
       session({ exercises: [{ exerciseId: 'bench-press', weightKg: 60 }] }),
       session({ exercises: [{ exerciseId: 'bench-press', sets: [] }] }),
     ]
+    await expect(
+      st().importData({ ...good, settings: { ...good.settings, weeklyGoals: [null as never] } }),
+    ).rejects.toThrow(/nothing was changed/)
     for (const bad of broken) {
       await expect(
         st().importData({ ...good, sessions: [session({ id: 'b' }), bad as SessionLog] }),

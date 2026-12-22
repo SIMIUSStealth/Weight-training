@@ -348,9 +348,13 @@ export function Settings() {
           <button
             className="btn btn-danger btn-block"
             onClick={async () => {
-              await resetEverything()
+              try {
+                await resetEverything()
+                setStatus('All data reset.')
+              } catch (err) {
+                setStatus(`Nothing was reset: ${(err as Error).message}`)
+              }
               setConfirmReset(false)
-              setStatus('All data reset.')
             }}
           >
             Yes, reset everything

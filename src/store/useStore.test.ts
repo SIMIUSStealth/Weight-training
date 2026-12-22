@@ -984,12 +984,17 @@ describe('store: taking a level-up back', () => {
     expect([kg('bench-press'), kg('back-squat')]).toEqual([32.5, 40])
   })
 
-  it('an older session edited up earns nothing: a newer one decides', () => {
-    const s1 = train({ 'bench-press': [7, 7, 7] })
-    train({ 'bench-press': [7, 7, 7] })
+  it('an older session edited up counts only once the newer one is gone', () => {
+    const s1 = train({ 'bench-press': [8, 8, 8] })
+    const s2 = train({ 'bench-press': [8, 8, 8] })
+    expect(kg('bench-press')).toBe(35)
+    edit(s1.id, 'bench-press', [7, 7, 7])
     edit(s1.id, 'bench-press', [8, 8, 8])
+    expect(kg('bench-press')).toBe(35)
+    st().deleteSession(s2.id)
+    expect(kg('bench-press')).toBe(32.5) // as if it had never been edited
+    st().deleteSession(s1.id)
     expect(kg('bench-press')).toBe(30)
-    expect(st().sessions.find((s) => s.id === s1.id)!.exercises[0].leveledUp).toBeUndefined()
   })
 
   it('a load set by hand since always wins, even at the same number', () => {
