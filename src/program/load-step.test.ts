@@ -116,3 +116,10 @@ describe('a machine’s own weight step', () => {
     expect(settings.loadSteps).toEqual({ 'leg-press': { kg: 10 } })
   })
 })
+
+describe('lighter', () => {
+  it('never goes up: below the stack’s lightest weight it stays put', () => {
+    expect(prevRung(5, [7, 12, 17])).toBe(5)
+    expect(prevRung(6, [5, 10])).toBe(5)
+  })
+})

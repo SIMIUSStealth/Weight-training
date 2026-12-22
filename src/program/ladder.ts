@@ -203,12 +203,12 @@ export function nextRung(weightKg: number, ladder: readonly number[]): number {
   return ladder[Math.min(i + 1, ladder.length - 1)]
 }
 
-/** The next rung down, or the same weight if already at the bottom. */
+/** The next rung down, or the same weight if there is nothing lighter. */
 export function prevRung(weightKg: number, ladder: readonly number[]): number {
   const i = rungIndex(weightKg, ladder)
   if (i === -1) {
     const downs = ladder.filter((w) => w < weightKg)
-    return downs.length ? downs[downs.length - 1] : ladder[0]
+    return downs.length ? downs[downs.length - 1] : weightKg
   }
   return ladder[Math.max(i - 1, 0)]
 }

@@ -70,7 +70,9 @@ export interface Revision {
 /**
  * Delete (`edited` = null) or replace a finished session. Where it was the last
  * word on a lift, the lift is judged again from where that session started: a
- * level-up it no longer earns is taken back, one it now earns is given.
+ * level-up it no longer earns is taken back, one it now earns is given. Where
+ * it was only finished last, and a later-dated session of the lift exists, that
+ * one decides: the lift goes back to how it left it.
  */
 export function reviseSession(
   id: string,
@@ -102,8 +104,19 @@ export function reviseSession(
     }
     const was = judge(old)
     const now = judge(edited)
+    const last = progress[exerciseId]?.setBy === id
+    const at = (edited ?? old).completedAt ?? ''
+    const overruled =
+      last &&
+      next.some(
+        (s) =>
+          s.id !== id &&
+          (s.completedAt ?? '') > at &&
+          s.exercises.some((e) => e.exerciseId === exerciseId && e.sets.some((x) => x.done)),
+      )
     // An edit that doesn't change the verdict (a note, a rep more) moves nothing.
     if (
+      !overruled &&
       sameLoad(was.row, now.row) &&
       was.logs.length === now.logs.length &&
       was.logs.every((l, i) => l.leveledUp === now.logs[i].leveledUp)
@@ -111,17 +124,8 @@ export function reviseSession(
       continue
     }
 
-    if (progress[exerciseId]?.setBy === id) {
-      // A session re-dated to after this one decides, whatever came last then.
-      const at = (edited ?? old).completedAt ?? ''
-      const later = next.some(
-        (s) =>
-          s.id !== id &&
-          (s.completedAt ?? '') > at &&
-          s.exercises.some((e) => e.exerciseId === exerciseId && e.sets.some((x) => x.done)),
-      )
-      if (later) continue
-      rows.push(now.row)
+    if (last) {
+      rows.push(overruled ? start : now.row)
     } else {
       // Something newer decides the load. A session that started from this
       // one's row now starts from the corrected one, so deleting it too

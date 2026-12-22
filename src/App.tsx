@@ -96,10 +96,8 @@ export default function App() {
               className="btn btn-sm"
               onClick={async () => {
                 const res = await performBackup(getBackup())
-                if (res !== 'cancelled') {
-                  recordBackup()
-                  dismissSaveError()
-                }
+                // Saving that date also tries the rest again; the banner says how it went.
+                if (res !== 'cancelled') recordBackup()
               }}
             >
               Back up

@@ -25,17 +25,18 @@ interface IronLadderDB extends DBSchema {
 const DB_NAME = 'iron-ladder'
 const DB_VERSION = 1
 
-/** How long the device gets to open the database, or read it, before that counts as failed. */
+/** How long the device gets to open, read or write the database before that counts as failed. */
 const ANSWER_MS = 10_000
 
 /** Fail `work` if it takes too long — Safari can leave a request unanswered for good. */
 function withTimeout<T>(work: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout>
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error('This device’s storage didn’t answer. Close other tabs with the app, then reload.')),
-      ANSWER_MS,
-    )
+    timer = setTimeout(() => {
+      const err = new Error('This device’s storage didn’t answer. Close other tabs with the app, then reload.')
+      err.name = 'TimeoutError'
+      reject(err)
+    }, ANSWER_MS)
   })
   return Promise.race([work, late]).finally(() => clearTimeout(timer))
 }
@@ -82,9 +83,10 @@ async function onDB<T>(work: (db: DB) => Promise<T>): Promise<T> {
   try {
     return await work(await connection)
   } catch (err) {
-    // What browsers throw on a closed (or, in Safari, a lost) connection.
+    // What browsers throw on a closed (or, in Safari, a lost) connection, and
+    // withTimeout on one that has stopped answering.
     const { name } = err as { name?: string }
-    if (name !== 'InvalidStateError' && name !== 'UnknownError') throw err
+    if (name !== 'InvalidStateError' && name !== 'UnknownError' && name !== 'TimeoutError') throw err
     if (dbPromise === connection) dbPromise = null
     void connection.then((db) => db.close()).catch(() => {})
     return work(await getDB())
@@ -159,8 +161,14 @@ function writeAll(write: (store: (name: StoreName) => IDBObjectStore) => void): 
       }
     }
     try {
-      await tx.done
+      // Every later write waits for this one, so it can't be left hanging.
+      await withTimeout(tx.done)
     } catch (err) {
+      try {
+        raw.abort() // timed out: don't let it through after its retry
+      } catch {
+        /* already over */
+      }
       throw reason ?? err
     }
     claimed = true

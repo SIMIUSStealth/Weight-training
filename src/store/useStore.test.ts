@@ -960,7 +960,36 @@ describe('store: taking a level-up back', () => {
     const s2 = train({ 'bench-press': [8, 8, 8] })
     st().updateSession({ ...s1, completedAt: new Date(Date.now() + 60_000).toISOString() })
     st().deleteSession(s2.id)
+    expect(kg('bench-press')).toBe(30) // what s1 left; only s2 earned 32.5
+  })
+
+  it('a forgotten workout logged late and dated back leaves the load to the newer one', () => {
+    const today = train({ 'bench-press': [8, 8, 8] })
     expect(kg('bench-press')).toBe(32.5)
+    st().setExerciseWeight('back-squat', 40) // another lift: untouched by all this
+    st().startDay(0)
+    st().setWorkingWeight('bench-press', 25)
+    logAll('bench-press', 7, 7, 7)
+    st().finishSession()
+    const late = st().sessions.find((s) => s.id !== today.id)!
+    expect(kg('bench-press')).toBe(25)
+    const back = (iso: string) => new Date(Date.parse(iso) - 2 * 86_400_000).toISOString()
+    st().updateSession({
+      ...late,
+      startedAt: back(late.startedAt),
+      completedAt: back(late.completedAt!),
+    })
+    expect(kg('bench-press')).toBe(32.5)
+    st().deleteSession(late.id)
+    expect([kg('bench-press'), kg('back-squat')]).toEqual([32.5, 40])
+  })
+
+  it('an older session edited up earns nothing: a newer one decides', () => {
+    const s1 = train({ 'bench-press': [7, 7, 7] })
+    train({ 'bench-press': [7, 7, 7] })
+    edit(s1.id, 'bench-press', [8, 8, 8])
+    expect(kg('bench-press')).toBe(30)
+    expect(st().sessions.find((s) => s.id === s1.id)!.exercises[0].leveledUp).toBeUndefined()
   })
 
   it('a load set by hand since always wins, even at the same number', () => {

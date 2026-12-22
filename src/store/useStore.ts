@@ -65,8 +65,14 @@ import {
 const SAVE_FAILED =
   'Couldn’t save to this device — your latest changes may be lost if the app closes. Back up now.'
 
+/** … and once a backup has been made of what didn't get saved. */
+const BACKED_UP =
+  'Backed up, but still not saved on this device. Free up some space, then try again.'
+
 /** Changes not on the device yet, oldest first. */
 const unsaved: Change[] = []
+/** The newest of them is only the date of a backup that has all the others. */
+let backedUp = false
 /** The last thing asked of the database; the next one waits for it. */
 let saving: Promise<void> = Promise.resolve()
 
@@ -78,6 +84,7 @@ let saving: Promise<void> = Promise.resolve()
  * open workout, which nothing newer can overwrite.
  */
 function save(change: Change): void {
+  backedUp = false
   unsaved.push(change)
   retry()
 }
@@ -92,7 +99,9 @@ function retry(): void {
       unsaved.splice(0, batch.length)
       if (useStore.getState().saveError) useStore.setState({ saveError: null })
     } catch {
-      if (!useStore.getState().takenOver) useStore.setState({ saveError: SAVE_FAILED })
+      if (!useStore.getState().takenOver) {
+        useStore.setState({ saveError: backedUp ? BACKED_UP : SAVE_FAILED })
+      }
     }
   })
 }
@@ -108,16 +117,24 @@ function replaceData(write: () => Promise<void>): Promise<void> {
 }
 
 /**
- * Run `reload` once nothing would be lost or interrupted by it: no overlay open
- * (a workout, a session being edited), no workout under way, all of it saved.
+ * Run `reload` once nothing would be lost or interrupted by it: no overlay or
+ * dialog open (a workout, a session being edited, body stats being typed), no
+ * workout under way, all of it saved.
  */
 export function whenIdle(reload: () => void): void {
   let done = false
+  let timer: ReturnType<typeof setTimeout> | undefined
   const check = async () => {
     await saving
     const { overlay, activeSession, takenOver } = useStore.getState()
     // A tab that isn't the live one would take over by reloading.
     if (done || takenOver || overlay || shouldReopen(activeSession) || unsaved.length) return
+    // Closing a dialog needn't change the store, so look again by the clock.
+    if (typeof document !== 'undefined' && document.querySelector('[role="dialog"]')) {
+      clearTimeout(timer)
+      timer = setTimeout(() => void check(), 3000)
+      return
+    }
     done = true
     stop()
     reload()
@@ -1156,8 +1173,11 @@ export const useStore = create<StoreState>((set, get) => ({
     return toBackup({ ...data, progress: Object.values(data.progress) })
   },
 
-  recordBackup: () =>
-    get().updateSettings({ lastBackupAt: new Date().toISOString() }),
+  recordBackup: () => {
+    const rescued = unsaved.length > 0
+    get().updateSettings({ lastBackupAt: new Date().toISOString() })
+    backedUp = rescued
+  },
 
   importData: async (file) => {
     await replaceData(() => importBackup(file))

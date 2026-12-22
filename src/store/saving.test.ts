@@ -15,6 +15,9 @@ async function launch() {
   await st().init()
 }
 
+/** The real one, for the tests that fake time. */
+const realTimeout = setTimeout
+
 /** Let the writes in flight settle. */
 const flush = () => new Promise((r) => setTimeout(r, 60))
 
@@ -51,6 +54,7 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   vi.useRealTimers()
   await flush()
   connections.forEach((c) => c.close())
@@ -154,6 +158,23 @@ describe('finishing is all or nothing', () => {
     expect(st().activeSession).toBeNull()
   })
 
+  it('after a backup the banner says it is backed up, but not saved', async () => {
+    const failing = failWrites('meta')
+    st().startDay(0)
+    await flush()
+    expect(st().saveError).toMatch(/Back up now/)
+    st().recordBackup()
+    await flush()
+    expect(st().saveError).toMatch(/^Backed up, but still not saved/)
+    log('db-bench-press', 8) // newer than the backup
+    await flush()
+    expect(st().saveError).toMatch(/Back up now/)
+    failing.mockRestore()
+    st().recordBackup()
+    await flush()
+    expect(st().saveError).toBeNull()
+  })
+
   it('a workout already in the log is finished in place, not a second time', async () => {
     st().startDay(0)
     log('db-bench-press', 8, 8, 8)
@@ -216,6 +237,61 @@ describe('a lost database connection', () => {
       request.onsuccess = () => resolve()
       request.onblocked = () => reject(new Error('blocked'))
     })
+  })
+
+  it('a write that never answers doesn’t hold up the ones after it', async () => {
+    st().startDay(0)
+    log('db-bench-press', 8)
+    await flush()
+    // One transaction that stays busy until something ends it.
+    const put = IDBObjectStore.prototype.put
+    let hung = false
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args
+    ) {
+      if (!hung) {
+        hung = true
+        const again = () => {
+          try {
+            this.get('nothing').onsuccess = again
+          } catch {
+            /* ended */
+          }
+        }
+        again()
+      }
+      return put.apply(this, args)
+    })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    log('db-bench-press', 8, 7)
+    st().finishSession()
+    for (let i = 0; i < 40; i++) {
+      await vi.advanceTimersByTimeAsync(500)
+      await new Promise((r) => realTimeout(r, 2))
+    }
+    vi.useRealTimers()
+    await flush()
+    spy.mockRestore()
+    expect(hung).toBe(true)
+    await launch()
+    expect(st().activeSession).toBeNull()
+    expect(st().sessions).toHaveLength(1)
+    expect(st().sessions[0].exercises[0].sets.filter((x) => x.done)).toHaveLength(2)
+  })
+
+  it('tries again on the error Safari gives for a lost connection', async () => {
+    const transaction = IDBDatabase.prototype.transaction
+    const spy = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementationOnce(() => {
+      throw new DOMException('Connection to Indexed Database server lost', 'UnknownError')
+    })
+    st().startDay(0)
+    await flush()
+    expect(spy.mock.calls.length).toBeGreaterThan(1)
+    expect(IDBDatabase.prototype.transaction).not.toBe(transaction)
+    expect(st().saveError).toBeNull()
+    await launch()
+    expect(st().activeSession).not.toBeNull()
   })
 
   it('a failed open is not remembered', async () => {
@@ -422,6 +498,22 @@ describe('reloading for an update', () => {
     expect(reload).toHaveBeenCalledTimes(1)
     st().setTab('history')
     await flush()
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits for a dialog, and notices by itself when it closes', async () => {
+    const { whenIdle } = await import('./useStore')
+    const reload = vi.fn()
+    await flush()
+    let dialog: object | null = {}
+    vi.stubGlobal('document', { querySelector: () => dialog })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    whenIdle(reload)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(reload).not.toHaveBeenCalled()
+    dialog = null
+    await vi.advanceTimersByTimeAsync(4000)
+    vi.unstubAllGlobals()
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
