@@ -79,7 +79,10 @@ export function statusText(
       : status.state === 'moving'
         ? direction(status.progressed, trend)
         : STATE_TITLE[status.state],
-    sub: status.canClimb ? towardStep(status, def) : `${reps} last time`,
+    sub:
+      status.canClimb && !(status.state === 'rebuilding' && status.lastTotal >= status.goalTotal)
+        ? towardStep(status, def)
+        : `${reps} last time`,
     advice,
     progress:
       status.canClimb && status.goalTotal > 0

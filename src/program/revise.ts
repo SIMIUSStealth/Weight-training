@@ -104,19 +104,29 @@ export function reviseSession(
     }
     const was = judge(old)
     const now = judge(edited)
-    const last = progress[exerciseId]?.setBy === id
+    const cur = progress[exerciseId]
     const at = (edited ?? old).completedAt ?? ''
-    const overruled =
-      last &&
-      next.some(
-        (s) =>
-          s.id !== id &&
-          (s.completedAt ?? '') > at &&
-          s.exercises.some((e) => e.exerciseId === exerciseId && e.sets.some((x) => x.done)),
-      )
+    const later = next.some(
+      (s) =>
+        s.id !== id &&
+        (s.completedAt ?? '') > at &&
+        s.exercises.some((e) => e.exerciseId === exerciseId && e.sets.some((x) => x.done)),
+    )
+    // Dated back by mistake it was overruled; with the date put right it isn't.
+    // The name on the row rules out a load set by hand since.
+    const regained =
+      !!edited &&
+      edited.completedAt !== old.completedAt &&
+      !later &&
+      !!start.setBy &&
+      cur?.setBy === start.setBy &&
+      sameLoad(cur, start)
+    const last = cur?.setBy === id || regained
+    const overruled = last && later
     // An edit that doesn't change the verdict (a note, a rep more) moves nothing.
     if (
       !overruled &&
+      !regained &&
       sameLoad(was.row, now.row) &&
       was.logs.length === now.logs.length &&
       was.logs.every((l, i) => l.leveledUp === now.logs[i].leveledUp)

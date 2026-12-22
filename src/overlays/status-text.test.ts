@@ -83,5 +83,7 @@ describe('the status card', () => {
     const back = text('lat-pulldown', s(98), { currentWeightKg: 55 }, 'b-pull')
     expect(back.title).toBe('Rebuilding after a break')
     expect(back.advice).toMatch(/10% lighter than your last 50 kg/)
+    // Still set to the load it was done at: no talk of moving up beside that.
+    expect(text('lat-pulldown', s(98), { currentWeightKg: 50 }, 'b-pull').sub).toBe('30 of 30 reps last time')
   })
 })

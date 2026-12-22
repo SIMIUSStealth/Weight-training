@@ -984,6 +984,25 @@ describe('store: taking a level-up back', () => {
     expect([kg('bench-press'), kg('back-squat')]).toEqual([32.5, 40])
   })
 
+  it('a wrong date put right again gives the load back, unless it was set by hand', () => {
+    train({ 'bench-press': [7, 7, 7] })
+    const s2 = train({ 'bench-press': [8, 8, 8] })
+    expect(kg('bench-press')).toBe(32.5)
+    const daysAgo = (n: number) => {
+      const s = st().sessions.find((x) => x.id === s2.id)!
+      const at = (iso: string) => new Date(Date.parse(iso) - n * 86_400_000).toISOString()
+      st().updateSession({ ...s, startedAt: at(s.startedAt), completedAt: at(s.completedAt!) })
+    }
+    daysAgo(9)
+    expect(kg('bench-press')).toBe(30)
+    daysAgo(-9)
+    expect(kg('bench-press')).toBe(32.5)
+    daysAgo(9)
+    st().setExerciseWeight('bench-press', 30)
+    daysAgo(-9)
+    expect(kg('bench-press')).toBe(30)
+  })
+
   it('an older session edited up counts only once the newer one is gone', () => {
     const s1 = train({ 'bench-press': [8, 8, 8] })
     const s2 = train({ 'bench-press': [8, 8, 8] })
