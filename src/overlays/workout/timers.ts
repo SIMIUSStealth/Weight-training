@@ -112,23 +112,31 @@ export function useRepeatTap(): (key: string) => boolean {
 
 const STRAY_TAP_MS = 350
 
-/** Whether a tap comes too soon after the screen changed to be meant for it. */
-export function isStrayTap(shownAt: number, now: number): boolean {
-  return now - shownAt < STRAY_TAP_MS
+/** When the last tap anywhere was made, by the event's own clock. */
+let lastTapAt = -Infinity
+if (typeof document !== 'undefined') {
+  document.addEventListener('click', (e) => (lastTapAt = e.timeStamp), true)
+}
+
+/** Whether a tap follows the one that changed the screen too soon to be meant for it. */
+export function isStrayTap(changedBy: number, at: number): boolean {
+  return at - changedBy < STRAY_TAP_MS
 }
 
 /**
  * For onClickCapture: swallows the second tap of a double tap when the first
  * one changed what is on screen (Start, Next), so it doesn't hit whatever
- * landed under the finger. A click without a pointer (a key) has no detail.
+ * landed under the finger. Timed from tap to tap, not from when the screen was
+ * drawn, or a slow phone would lose taps that were meant. A click without a
+ * pointer (a key) has no detail.
  */
 export function useStrayTaps(screen: string | undefined): (e: MouseEvent) => void {
-  const shownAt = useRef(-Infinity)
+  const changedBy = useRef(-Infinity)
   useLayoutEffect(() => {
-    shownAt.current = performance.now()
+    changedBy.current = lastTapAt
   }, [screen])
   return useCallback((e: MouseEvent) => {
-    if (e.detail === 0 || !isStrayTap(shownAt.current, performance.now())) return
+    if (e.detail === 0 || !isStrayTap(changedBy.current, e.timeStamp)) return
     e.preventDefault()
     e.stopPropagation()
   }, [])
