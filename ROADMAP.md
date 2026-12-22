@@ -4,6 +4,23 @@ Running list of shipped features and the backlog, so ideas aren't lost.
 
 ## Shipped
 
+- **Never lose my place, honest numbers (2026-12)** — a usability and analytics
+  review, then three releases. Reasons and limits: `docs/product-plan.md`; rules:
+  `docs/training-program.md`.
+  - *Workout:* your place and the rest timer survive minimise and reload, "Rest
+    over" stays until the next set, and Discard, Restore and an early Finish ask
+    first. Reps are pre-filled for the new load after a level-up. Tap the
+    exercise name for its last five sessions. Effort is 0–3 or 4+ reps left.
+  - *Insights* answers four questions: what needs attention, am I getting
+    stronger, is each muscle getting enough, am I showing up. "Stuck" needs 5+
+    sessions at a load, no better total in the last 4, and 21+ days.
+  - *Loads:* a machine or cable exercise can have its own weight step, and
+    deleting or correcting a workout takes back the level-up it earned.
+  - *Data safety:* a finish is saved in one transaction with "Try again" if it
+    fails, backups include the open workout, a lost database connection
+    reopens, only one tab is live at a time, and damaged backups are refused.
+  - *Dates and access:* a workout belongs to the day it was started; focus,
+    labels, contrast and tap areas were fixed throughout.
 - **Stretch tab (2026-11)** — a separate, untracked section of easy moves to
   pick from: a gentle routine for a sore back of the knee (calf and hamstring
   length, a nerve glide, heel slides — with a when-to-see-a-physio note), a
@@ -136,6 +153,13 @@ Running list of shipped features and the backlog, so ideas aren't lost.
 
 ## Backlog (prioritized)
 
+### Next, in order (from the 2026-12 plan)
+1. **Re-tune the stuck and strength rules on a real backup** — they were set on
+   made-up data.
+2. **Check on a real iPhone** — rest sound and silent switch, lock, VoiceOver.
+3. **Bodyweight, protein and sleep as context** when a lift is stuck.
+4. **Offer a lighter week when it is needed**, not only on a fixed week.
+
 ### From the "20 lb of muscle" video (training-only)
 - **Training style: Volume vs Intensity** — a setting that reshapes the routine:
   Volume = 3–4 sets stop ~2–3 short; Intensity = 1–2 sets to failure. Drives set
@@ -162,8 +186,6 @@ Running list of shipped features and the backlog, so ideas aren't lost.
 
 ### Polish
 - **First-run calibration** wizard (bodyweight + dial in starting weights).
-
-- Show RIR/effort in exercise history (per-set chips).
 
 ### Not feasible / out of scope
 - Apple Health sync (needs a native app).
