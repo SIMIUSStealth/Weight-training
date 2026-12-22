@@ -10,7 +10,7 @@ import { effectiveDef, getExercise } from './exercises'
 import { liftStatus, muscleWork } from './metrics'
 import { defaultWeeklyPlan } from './plan'
 import { computeRecommendation } from './progression'
-import type { SessionLog, SetLog } from '../storage/types'
+import type { GoalEntry, SessionLog, SetLog } from '../storage/types'
 
 const reps = (...rs: number[]): SetLog[] => rs.map((r) => ({ reps: r, done: true }))
 
@@ -241,8 +241,8 @@ describe('urgencies', () => {
 
   it('a plan edit’s own goal entries don’t count as a goal the lifter chose', () => {
     const rest = plan.map(() => ({ blocks: [] }))
-    const byPlan = [{ from: '1970-01-01', goal: 2 }, { from: '2026-07-06', goal: 1, byPlan: true }]
-    const week = (goals: typeof byPlan) =>
+    const byPlan = [{ from: '1970-01-01', goal: 2 }, { from: '2026-07-06', goal: 1, byPlan: true as const }]
+    const week = (goals: GoalEntry[]) =>
       kinds(urgencies(rest, [lift('a', day(5))], noProgress, [], day(11), undefined, goals))
     expect(week(byPlan)).toEqual([])
     expect(week([{ from: '2026-07-06', goal: 2 }])).toEqual(['tight-week'])

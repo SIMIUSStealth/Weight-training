@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type MouseEventHandler, type ReactNode } from 'react'
 import type { Muscle } from '../program/exercises'
 import { getGuide } from '../program/guides'
 import { padEntry, padPress, padValue, type PadKey } from '../program/keypad'
@@ -14,6 +14,7 @@ const MUSCLE_COLOR: Record<Muscle, string> = {
   Legs: 'var(--legs)',
   Core: 'var(--core)',
   Forearms: 'var(--forearms)',
+  Other: 'var(--faint)',
 }
 
 export function MuscleChip({ muscle }: { muscle: Muscle }) {
@@ -59,6 +60,7 @@ export function Stepper({
   step = 1,
   unit,
   compact,
+  label,
 }: {
   value: number
   onChange: (v: number) => void
@@ -68,19 +70,22 @@ export function Stepper({
   unit?: string
   /** Narrower, for a row that also holds other controls. */
   compact?: boolean
+  /** What it sets, for a screen reader: "rest between sets". */
+  label?: string
 }) {
+  const of = label ? ` ${label}` : ''
   const clamp = (v: number) => Math.min(max, Math.max(min, v))
   const round = (v: number) => Math.round(v * 100) / 100
   return (
     <div className={'stepper' + (compact ? ' compact' : '')}>
-      <button type="button" aria-label="decrease" onClick={() => onChange(round(clamp(value - step)))}>
+      <button type="button" aria-label={`decrease${of}`} onClick={() => onChange(round(clamp(value - step)))}>
         <Minus size={20} />
       </button>
-      <div className="val">
+      <div className="val" aria-live={label ? 'polite' : undefined}>
         {value}
         {unit ? <span className="unit">{unit}</span> : null}
       </div>
-      <button type="button" aria-label="increase" onClick={() => onChange(round(clamp(value + step)))}>
+      <button type="button" aria-label={`increase${of}`} onClick={() => onChange(round(clamp(value + step)))}>
         <Plus size={20} />
       </button>
     </div>
@@ -88,21 +93,27 @@ export function Stepper({
 }
 
 export function Segmented<T extends string>({
+  label,
   options,
   value,
   onChange,
 }: {
-  options: { value: T; label: string }[]
+  /** What is being chosen — read out with every option. */
+  label: string
+  /** `say` is the option in full where its label is short: "2,5 kg". */
+  options: { value: T; label: string; say?: string }[]
   value: T
   onChange: (v: T) => void
 }) {
   return (
-    <div className="segmented">
+    <div className="segmented" role="group" aria-label={label}>
       {options.map((o) => (
         <button
           key={o.value}
           type="button"
           className={o.value === value ? 'on' : ''}
+          aria-pressed={o.value === value}
+          aria-label={`${label}, ${o.say ?? o.label}`}
           onClick={() => onChange(o.value)}
         >
           {o.label}
@@ -130,6 +141,65 @@ export function EmptyState({
   )
 }
 
+/**
+ * A full-screen page over the app. Focus moves into it and the page it covers
+ * is inert until it closes; then focus goes back to what opened it. Escape does
+ * what the back button does — leave `onBack` out where there is none, or where
+ * leaving would lose an edit or put away a workout.
+ */
+export function Overlay({
+  label,
+  onBack,
+  onClickCapture,
+  children,
+}: {
+  label: string
+  onBack?: () => void
+  /** Sees every click on the page before its controls do. */
+  onClickCapture?: MouseEventHandler
+  children: ReactNode
+}) {
+  const root = useRef<HTMLDivElement>(null)
+  const back = useRef(onBack)
+  back.current = onBack
+
+  useEffect(() => {
+    const page = root.current!
+    const before = document.activeElement
+    // Not everything beside it: the failed-save notice stays in reach.
+    const covered = page.parentElement!.querySelectorAll<HTMLElement>(
+      ':scope > .screen, :scope > .bottom-nav',
+    )
+    covered.forEach((el) => (el.inert = true))
+    page.focus({ preventScroll: true })
+    const onKey = (e: KeyboardEvent) => {
+      // A sheet on top takes Escape for itself, whichever of the two hears it first.
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
+      if (page.querySelector('[role="dialog"]')) return
+      back.current?.()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      covered.forEach((el) => (el.inert = false))
+      if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true })
+    }
+  }, [])
+
+  return (
+    <div
+      ref={root}
+      className="overlay"
+      role="dialog"
+      aria-label={label}
+      tabIndex={-1}
+      onClickCapture={onClickCapture}
+    >
+      {children}
+    </div>
+  )
+}
+
 export function Modal({
   title,
   onClose,
@@ -149,7 +219,10 @@ export function Modal({
     const before = document.activeElement
     panel.current?.focus({ preventScroll: true })
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close.current()
+      if (e.key === 'Escape') {
+        e.preventDefault() // it closes this sheet, not the page under it
+        close.current()
+      }
       if (e.key !== 'Tab' || !panel.current) return
       const stops = [
         ...panel.current.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea'),

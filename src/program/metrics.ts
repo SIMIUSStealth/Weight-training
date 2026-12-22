@@ -14,7 +14,7 @@ import {
 } from './ladder'
 import { muscleShares } from './muscle-map'
 import { dayEntries, getWeeklyPlan, trainingDayCount } from './plan'
-import { epley1RM, tracksOneRM } from './records'
+import { MAX_E1RM_REPS, epley1RM, tracksOneRM } from './records'
 import { setKg, workingSets } from './sets'
 import {
   addWeeks,
@@ -24,7 +24,7 @@ import {
   trainedAt,
   workoutsByWeek,
 } from './weeks'
-import type { DayPlan, ExerciseLog, SessionLog, Settings } from '../storage/types'
+import type { DayPlan, ExerciseLog, GoalEntry, SessionLog, Settings } from '../storage/types'
 
 /** Finished sessions, oldest first. */
 function chronological(sessions: SessionLog[]): SessionLog[] {
@@ -131,14 +131,14 @@ export function liftStatusFor(
   now: Date = new Date(),
   increments: Increments = DEFAULT_INCREMENTS,
 ): LiftStatus | null {
-  if (def.kind !== 'reps') return null
+  if (def.kind !== 'reps' || def.equipment === 'unknown') return null
   const completed = chronological(sessions)
   const lifts: LiftSession[] = []
   for (const s of completed) {
     const log = s.exercises.find((e) => e.exerciseId === def.id && e.sets.some((x) => x.done))
     if (!log) continue
     lifts.push({
-      at: new Date(s.completedAt!),
+      at: trainedAt(s),
       log,
       reps: workingSets(log).map((x) => x.reps ?? 0).sort((a, b) => b - a),
       sets: log.slot ? effectiveDef(getExercise(def.id), log.slot).sets : def.sets,
@@ -156,7 +156,7 @@ export function liftStatusFor(
   const before = lifts[start - 1]
 
   // Was there a break between two dates of this lift?
-  const trained = completed.map((s) => new Date(s.completedAt!))
+  const trained = completed.map(trainedAt)
   const isBreak = (from: Date, to: Date): boolean => {
     const days = calendarDays(from, to)
     if (days < BREAK_DAYS) return false
@@ -383,9 +383,7 @@ const TREND_BACK_DAYS = 12 * 7
 const TREND_STALE_DAYS = 8 * 7
 /** Changes smaller than this are normal day-to-day variation. */
 const STEADY_PCT = 5
-/** Beyond this many reps an estimated 1RM is mostly the formula talking. */
-const MAX_E1RM_REPS = 12
-/** …but a lift trained above that is followed up to here, as a % only. */
+/** A lift trained above MAX_E1RM_REPS is followed up to here, as a % only. */
 const MAX_HIGH_REPS = 20
 
 /**
@@ -440,8 +438,8 @@ export function strengthTrend(
         if (est > 0) y = Math.max(y ?? 0, est)
       }
     }
-    if (did) trained = new Date(s.completedAt!)
-    if (y !== undefined) out.points.push({ t: Date.parse(s.completedAt!), y })
+    if (did) trained = trainedAt(s)
+    if (y !== undefined) out.points.push({ t: trainedAt(s).getTime(), y })
     else if (did) out.skipped += 1
   }
 
@@ -686,16 +684,6 @@ function defaultGoal(settings: Settings): number {
   return Math.max(1, trainingDayCount(plan))
 }
 
-/**
- * An entry of Settings.weeklyGoals. `byPlan`: not chosen by hand but the plan's
- * default when the plan was edited, so the next edit may move it again.
- */
-interface GoalEntry {
-  from: string
-  goal: number
-  byPlan?: true
-}
-
 /** The entry in force for a week (none = the default goal). */
 function goalEntry(goals: GoalEntry[] | undefined, weekStart: Date): GoalEntry | undefined {
   const week = startOfWeek(weekStart).getTime()
@@ -718,7 +706,7 @@ export function goalForWeek(settings: Settings, weekStart: Date): number {
 
 /** Whether the lifter chose a goal, rather than the plan setting it. */
 export function choseGoal(goals: Settings['weeklyGoals']): boolean {
-  return !!goals?.some((g: GoalEntry) => !g.byPlan && g.from !== ALWAYS)
+  return !!goals?.some((g) => !g.byPlan && g.from !== ALWAYS)
 }
 
 /** Before any workout: an entry from here covers every week without another. */

@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react'
 import { useStore, type SessionSummary } from '../store/useStore'
 import { BodyModal, todayKey } from '../ui/BodyModal'
 import { daysSince, performBackup } from '../ui/backup'
-import { Coach } from '../ui/components'
+import { Coach, Overlay } from '../ui/components'
 import { formatDecimal, recordLabel, topRecords } from '../ui/format'
 import { ArrowUp, Body, Check, Download, Info, Trophy } from '../ui/icons'
 
@@ -56,7 +56,7 @@ export function Summary({ summary }: { summary: SessionSummary }) {
   }
 
   return (
-    <div className="overlay">
+    <Overlay label="Workout summary">
       <div className="overlay-body" style={{ paddingTop: 'calc(var(--safe-top) + 28px)' }}>
         <div style={{ textAlign: 'center', marginBottom: 18 }}>
           <div
@@ -315,6 +315,6 @@ export function Summary({ summary }: { summary: SessionSummary }) {
           }}
         />
       )}
-    </div>
+    </Overlay>
   )
 }

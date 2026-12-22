@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { formatDay } from '../program/analytics'
 import { getExercise } from '../program/exercises'
 import {
   calendarWeeks,
@@ -8,6 +9,7 @@ import {
 } from '../program/history'
 import { sessionTitle } from '../program/plan'
 import { sessionVolumeKg } from '../program/sets'
+import { trainedAt } from '../program/weeks'
 import { useStore } from '../store/useStore'
 import { Sparkline } from '../ui/charts'
 import { recordCount } from '../program/records'
@@ -25,6 +27,8 @@ import {
 import type { SessionLog } from '../storage/types'
 
 const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
+
+const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
 
 /** "52 min · 21 sets · 9 223 kg" — whichever parts the session has. */
 function sessionFacts(s: SessionLog): string {
@@ -185,12 +189,22 @@ export function History() {
                 <div className="card-title grow clip-line">{sessionTitle(s)}</div>
                 <div className="row" style={{ gap: 6, flexShrink: 0 }}>
                   {records > 0 && (
-                    <span className="chip" style={{ color: 'var(--accent-ink)' }}>
+                    <span
+                      className="chip"
+                      style={{ color: 'var(--accent-ink)' }}
+                      role="img"
+                      aria-label={plural(records, 'record')}
+                    >
                       <Trophy size={13} /> {records}
                     </span>
                   )}
                   {levelUps > 0 && (
-                    <span className="chip" style={{ color: 'var(--success)' }}>
+                    <span
+                      className="chip"
+                      style={{ color: 'var(--success)' }}
+                      role="img"
+                      aria-label={plural(levelUps, 'level-up')}
+                    >
                       <ArrowUp size={13} /> {levelUps}
                     </span>
                   )}
@@ -198,12 +212,7 @@ export function History() {
                 </div>
               </div>
               <div className="tiny muted" style={{ marginTop: 3 }}>
-                {new Date(s.completedAt!).toLocaleDateString(undefined, {
-                  weekday: 'short',
-                  day: 'numeric',
-                  month: 'short',
-                })}{' '}
-                · {sessionFacts(s)}
+                {formatDay(trainedAt(s), { weekday: 'short', day: 'numeric', month: 'short' })} · {sessionFacts(s)}
               </div>
               <div className="tiny muted clip-line" style={{ marginTop: 6 }}>
                 {names.join(' · ')}

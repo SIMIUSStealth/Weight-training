@@ -10,12 +10,22 @@ import {
   type Increments,
 } from '../program/ladder'
 import { consistency, withWeeklyGoal } from '../program/metrics'
-import { performBackup, daysSince } from '../ui/backup'
+import { performBackup, daysSince, hasDataToLose } from '../ui/backup'
 import { Modal, Segmented, Stepper } from '../ui/components'
 import { Download, Trash, Upload } from '../ui/icons'
-import type { BackupFile } from '../storage/types'
+import type { BackupFile, SessionLog } from '../storage/types'
 
 const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
+
+/** Restoring and resetting both delete the workout in progress: say so. */
+function OpenWorkoutWarning({ open }: { open: SessionLog | null }) {
+  if (!open) return null
+  return (
+    <p className="small" style={{ color: 'var(--danger)', fontWeight: 700 }}>
+      The workout you have open ({count(setsLogged(open), 'set')} logged) will be deleted too.
+    </p>
+  )
+}
 
 export function Settings() {
   const settings = useStore((s) => s.settings)
@@ -26,6 +36,7 @@ export function Settings() {
   const resetEverything = useStore((s) => s.resetEverything)
   const sessions = useStore((s) => s.sessions)
   const bodyStats = useStore((s) => s.bodyStats)
+  const progress = useStore((s) => s.progress)
   const activeSession = useStore((s) => s.activeSession)
 
   const fileRef = useRef<HTMLInputElement>(null)
@@ -46,11 +57,11 @@ export function Settings() {
   const increments = resolveIncrements(settings.increments)
   const setIncrement = (key: keyof Increments, value: number) =>
     updateSettings({ increments: { ...increments, [key]: value } })
-  const incrementRows: { key: keyof Increments; label: string; hint: string }[] = [
-    { key: 'dumbbell', label: 'Dumbbell rack', hint: 'Gap between dumbbells.' },
-    { key: 'barbell', label: 'Barbell', hint: 'Smallest jump (plates on both sides).' },
-    { key: 'machine', label: 'Machines & cables', hint: 'One pin hole. If a machine differs, set its step on the exercise’s page.' },
-    { key: 'assist', label: 'Assisted machine', hint: 'Help taken off per level-up (pull-up, dip).' },
+  const incrementRows: { key: keyof Increments; name: string; label: string; hint: string }[] = [
+    { key: 'dumbbell', name: 'Dumbbell', label: 'Dumbbell rack', hint: 'Gap between dumbbells.' },
+    { key: 'barbell', name: 'Barbell', label: 'Barbell', hint: 'Smallest jump (plates on both sides).' },
+    { key: 'machine', name: 'Machine and cable', label: 'Machines & cables', hint: 'One pin hole. If a machine differs, set its step on the exercise’s page.' },
+    { key: 'assist', name: 'Assisted machine', label: 'Assisted machine', hint: 'Help taken off per level-up (pull-up, dip).' },
   ]
 
   const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -62,7 +73,7 @@ export function Settings() {
       const json = JSON.parse(text) as BackupFile
       checkBackup(json)
       // A fresh install has nothing to lose: restore straight away.
-      if (sessions.length || bodyStats.length || activeSession) setToRestore(json)
+      if (hasDataToLose({ sessions, bodyStats, activeSession, settings, progress })) setToRestore(json)
       else await restore(json)
     } catch (err) {
       setStatus(err instanceof Error ? err.message : 'Could not read that file.')
@@ -93,6 +104,7 @@ export function Settings() {
         <div className="row between">
           <div style={{ fontWeight: 700 }}>Workouts per week</div>
           <Stepper
+            label="workouts per week"
             value={consistency(settings, sessions).goal}
             min={1}
             max={7}
@@ -113,6 +125,7 @@ export function Settings() {
             <div className="tiny faint">Sessions A &amp; B set their own (60–90 s).</div>
           </div>
           <Stepper
+            label="rest between sets"
             value={settings.restSeconds}
             min={30}
             max={210}
@@ -126,6 +139,7 @@ export function Settings() {
           <div style={{ fontWeight: 700 }}>Alert when rest ends</div>
           <div style={{ width: 130 }}>
             <Segmented
+              label="Alert when rest ends"
               value={settings.restAlert ? 'on' : 'off'}
               onChange={(v) => updateSettings({ restAlert: v === 'on' })}
               options={[
@@ -146,6 +160,7 @@ export function Settings() {
           </div>
           <div style={{ width: 130, flexShrink: 0 }}>
             <Segmented
+              label="Keep the screen on"
               value={settings.keepAwake === false ? 'off' : 'on'}
               onChange={(v) => updateSettings({ keepAwake: v === 'on' })}
               options={[
@@ -172,11 +187,13 @@ export function Settings() {
               </div>
               <div style={{ width: INCREMENT_OPTIONS[row.key].length * 56, flexShrink: 0 }}>
                 <Segmented
+                  label={`${row.name} step`}
                   value={String(increments[row.key])}
                   onChange={(v) => setIncrement(row.key, Number(v))}
                   options={INCREMENT_OPTIONS[row.key].map((kg) => ({
                     value: String(kg),
                     label: formatKg(kg).replace(' kg', ''),
+                    say: formatKg(kg),
                   }))}
                 />
               </div>
@@ -288,13 +305,23 @@ export function Settings() {
             The backup{' '}
             {toRestore.exportedAt ? `from ${relativeDay(toRestore.exportedAt)} ` : ''}has{' '}
             <strong>{count(toRestore.sessions.length, 'session')}</strong>. It replaces your{' '}
-            <strong>{count(sessions.length, 'session')}</strong>, current loads, body stats and
-            settings. This can&rsquo;t be undone.
+            {sessions.length > 0 && (
+              <>
+                <strong>{count(sessions.length, 'session')}</strong>,{' '}
+              </>
+            )}
+            current loads, body stats, weekly plan and settings. This can&rsquo;t be undone.
           </p>
           {activeSession && (
             <p className="small" style={{ color: 'var(--danger)', fontWeight: 700 }}>
-              The workout you have open ({count(setsLogged(activeSession), 'set')} logged) will be
-              deleted too.
+              The workout you have open ({count(setsLogged(activeSession), 'set')} logged) will be{' '}
+              {toRestore.activeSession ? 'replaced by the one open in the backup' : 'deleted too'}.
+            </p>
+          )}
+          {toRestore.activeSession && (
+            <p className="small muted">
+              The backup has a workout still open, with{' '}
+              {count(setsLogged(toRestore.activeSession), 'set')} logged. You can carry on with it.
             </p>
           )}
           <button className="btn btn-danger btn-block" onClick={() => void restore(toRestore)}>
@@ -317,6 +344,7 @@ export function Settings() {
             routine fresh from its starting weights. Consider exporting a backup
             first.
           </p>
+          <OpenWorkoutWarning open={activeSession} />
           <button
             className="btn btn-danger btn-block"
             onClick={async () => {

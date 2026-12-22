@@ -10,14 +10,16 @@ import {
   effectiveDef,
   getExercise,
   getSlot,
+  repTarget,
   setScheme,
   slotFor,
   slotOptions,
 } from './exercises'
 import { GUIDES } from './guides'
 import { HOME_EXERCISES } from './home-exercises'
-import { ladderFor, rungIndex } from './ladder'
+import { formatLoad, ladderFor, rungIndex, warmupSets } from './ladder'
 import { selectedForSlot } from './plan'
+import { applyProgression, computeRecommendation, defaultProgress } from './progression'
 
 describe('slots & program selection', () => {
   it('honours a valid selection but ignores an id from another slot', () => {
@@ -197,5 +199,38 @@ describe('Session A / B', () => {
     expect(blockFor('pull-up')?.id).toBe('pair-1')
     expect(slotFor('pull-up', 'b-dip')?.id).toBe('pull') // b-dip doesn't offer it
     expect(BLOCKS.find((b) => b.id === 'session-a')?.alternate).toBe(false) // straight sets
+  })
+})
+
+describe('an exercise this build doesn’t know', () => {
+  const def = getExercise('cable-y-raise')
+
+  it('gets a stand-in named after its id, never offered', () => {
+    expect(def).toMatchObject({ id: 'cable-y-raise', name: 'Cable y raise', retired: true })
+    expect(getExercise('cable-y-raise')).toBe(def) // same object (safe for memos)
+    expect(ALL_EXERCISES).not.toContain(def)
+    expect(slotFor(def.id)).toBeUndefined()
+    expect(repTarget(def)).toBe('any')
+    expect(formatLoad(def.equipment, 40)).toBe('40 kg') // the load as logged
+  })
+
+  it('is never coached: no level-up, no step, no advice', () => {
+    const log = { exerciseId: def.id, weightKg: 40, sets: Array(5).fill({ done: true, reps: 50 }) }
+    const at = '2026-10-01T10:00:00.000Z'
+    const sessions = Array.from({ length: 9 }, (_, i) => ({
+      id: `s${i}`,
+      startedAt: at,
+      completedAt: at.replace('10-01', `10-0${i + 1}`),
+      exercises: [log],
+    }))
+    const { progress, leveledUp } = applyProgression(def, defaultProgress(def), log)
+    expect(leveledUp).toBe(false)
+    expect(progress.currentWeightKg).toBe(40)
+    for (const kg of [40, 45]) {
+      const rec = computeRecommendation(def, { ...progress, currentWeightKg: kg }, sessions)
+      expect(rec).toMatchObject({ coach: undefined, stalled: false, justLeveledUp: false })
+    }
+    expect(computeRecommendation(def, progress, []).coach).toBeUndefined()
+    expect(warmupSets(def.equipment, 40)).toEqual([])
   })
 })

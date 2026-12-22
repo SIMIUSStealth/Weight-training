@@ -4,7 +4,7 @@ import { migrateSettings, useStore } from './useStore'
 import { overview, startOfWeek } from '../program/analytics'
 import { consistency } from '../program/metrics'
 import { ROUTINE, defaultWeeklyPlan } from '../program/plan'
-import { loadAll, putPlace } from '../storage/db'
+import { commit, loadAll } from '../storage/db'
 import type { BackupFile, DayPlan, ExerciseLog, Settings } from '../storage/types'
 
 async function flush() {
@@ -70,6 +70,11 @@ describe('store: editing the weekly plan', () => {
     expect(consistency({ ...st().settings, weeklyGoals: undefined }, sessions).streak).toBe(10)
     st().updateSettings({ weeklyPlan: plan.map((d, i) => (i < 5 ? { blocks: ['pair-1'] } : d)) })
     expect(consistency(st().settings, sessions)).toMatchObject({ goal: 5, streak: 10 })
+    await flush() // stored together with the plan
+    expect((await loadAll()).settings).toMatchObject({
+      weeklyPlan: st().settings.weeklyPlan,
+      weeklyGoals: st().settings.weeklyGoals,
+    })
     // Other settings leave the goals alone.
     const goals = st().settings.weeklyGoals
     st().updateSettings({ restSeconds: 60 })
@@ -278,6 +283,10 @@ describe('store: moving from the home program to the gym', () => {
     expect(next.restAlert).toBe(false)
     // already current → untouched (same object, no needless write)
     expect(migrateSettings(next)).toBe(next)
+  })
+
+  it('fills in the rest time a backup came without', () => {
+    expect(migrateSettings({} as Settings).restSeconds).toBe(90)
   })
 
   it('restores a home-era backup: history kept, gym week installed, training goes on', async () => {
@@ -1155,13 +1164,15 @@ describe('store: keeping your place', () => {
   it('ignores a place that belongs to another workout', async () => {
     useStore.getState().startDay(0)
     await flush()
-    await putPlace({ sessionId: 'another', exerciseId: 'bench-press', restEndsAt: 1 })
+    const place = { sessionId: 'another', exerciseId: 'bench-press', restEndsAt: 1 }
+    await commit([{ place }])
     expect((await relaunch()).place).toBeNull()
     expect((await loadAll()).place).toBeNull() // and forgets it
   })
 
-  it('is cleared on finish, split, discard, import and reset, and never backed up', async () => {
+  it('is cleared on finish, discard, import and reset, and never backed up', async () => {
     const s = useStore.getState()
+    const nothingOpen = s.getBackup()
     const start = () => {
       s.startDay(0)
       logSet('pull-up', 0, 6)
@@ -1177,14 +1188,10 @@ describe('store: keeping your place', () => {
     s.finishSession()
     await gone()
     start()
-    s.splitSession()
-    await gone()
-    s.cancelSession()
-    start()
     s.cancelSession()
     await gone()
     start()
-    await s.importData(s.getBackup())
+    await s.importData(nothingOpen)
     await gone()
     start()
     await s.resetEverything()

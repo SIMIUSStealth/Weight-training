@@ -43,6 +43,7 @@ export function Progress() {
 
       <div className="tall-taps" style={{ marginBottom: 16 }}>
         <Segmented
+          label="Show"
           value={pane}
           onChange={setPane}
           options={[

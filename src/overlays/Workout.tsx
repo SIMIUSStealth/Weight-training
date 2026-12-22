@@ -32,7 +32,7 @@ import { currentBodyweight } from '../program/prefill'
 import { isUntouched, whatsLeft } from '../program/session'
 import { lastNote, setKg } from '../program/sets'
 import { useStore } from '../store/useStore'
-import { GuideLink, MuscleChip, WeightPad } from '../ui/components'
+import { GuideLink, MuscleChip, Overlay, WeightPad } from '../ui/components'
 import { WeightStepButton, WeightStepSheet } from '../ui/WeightStep'
 import {
   Calculator,
@@ -297,7 +297,7 @@ export function Workout() {
   const padSet = sheet?.name === 'weight' ? sheet.setIndex : null
 
   return (
-    <div className="overlay" onClickCapture={dropStrayTap}>
+    <Overlay label="Workout" onClickCapture={dropStrayTap}>
       <div className="overlay-head">
         <div className="row between">
           <button className="icon-btn" onClick={closeOverlay} aria-label="minimize">
@@ -706,6 +706,6 @@ export function Workout() {
       )}
       {sheet?.name === 'discard' && <DiscardSheet onClose={() => setSheet(null)} />}
       {sheet?.name === 'history' && <HistorySheet def={def} onClose={() => setSheet(null)} />}
-    </div>
+    </Overlay>
   )
 }

@@ -9,10 +9,11 @@ import { formatLoad, formatLoadShort } from '../program/ladder'
 import { sessionTitle } from '../program/plan'
 import { MAX_SETS, isLoaded } from '../program/progression'
 import { loadChanges, reviseSession, tidySession } from '../program/revise'
-import { formatSeconds } from '../program/analytics'
+import { formatDay, formatSeconds } from '../program/analytics'
 import { sessionVolumeKg, setKg } from '../program/sets'
+import { trainedAt } from '../program/weeks'
 import { useStore } from '../store/useStore'
-import { Modal, Stepper, WeightPad, muscleColor } from '../ui/components'
+import { Modal, Overlay, Stepper, WeightPad, muscleColor } from '../ui/components'
 import { effortLabel, formatDecimal, formatTotal } from '../ui/format'
 import { ArrowUp, ChevronLeft, Pencil, Plus, Trash, Trophy, X } from '../ui/icons'
 import type { ExerciseLog, SessionLog, SetLog } from '../storage/types'
@@ -50,19 +51,19 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
 
   if (!session) {
     return (
-      <div className="overlay">
+      <Overlay label="Session" onBack={closeOverlay}>
         <div className="overlay-body">
           <button className="btn" onClick={closeOverlay}>
             Back
           </button>
         </div>
-      </div>
+      </Overlay>
     )
   }
 
   const edited = draft && typedDay ? moveSessionToDay(draft, typedDay) : draft
   const shown = edited ?? session
-  const when = new Date(shown.completedAt ?? shown.startedAt)
+  const when = trainedAt(shown)
   const setsDone = shown.exercises.reduce((n, e) => n + e.sets.filter((s) => s.done).length, 0)
   const duration = sessionDurationMin(shown)
   const volume = sessionVolumeKg(shown)
@@ -124,7 +125,10 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
   const padLog = pad && draft ? draft.exercises[pad.ex] : null
 
   return (
-    <div className="overlay">
+    <Overlay
+      label={sessionTitle(session)}
+      onBack={draft ? undefined : closeOverlay} // an open edit is only left by Cancel or Save
+    >
       <div className="overlay-head tall-taps">
         <div className="row" style={{ gap: 10 }}>
           {draft ? (
@@ -141,7 +145,7 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
               {draft ? 'Edit session' : sessionTitle(session)}
             </div>
             <div className="tiny muted">
-              {when.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
+              {formatDay(when, { weekday: 'long', day: 'numeric', month: 'long' })}
             </div>
           </div>
           {draft ? (
@@ -311,6 +315,7 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
                             max={900}
                             step={5}
                             unit="s"
+                            label={`${def.name}, set ${j + 1} seconds`}
                             onChange={(v) => patchSet(ex, j, { seconds: v })}
                           />
                         ) : (
@@ -319,6 +324,7 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
                             value={s.reps ?? 0}
                             min={0}
                             max={60}
+                            label={`${def.name}, set ${j + 1} reps`}
                             onChange={(v) => patchSet(ex, j, { reps: v })}
                           />
                         )}
@@ -417,6 +423,6 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
           </button>
         </Modal>
       )}
-    </div>
+    </Overlay>
   )
 }

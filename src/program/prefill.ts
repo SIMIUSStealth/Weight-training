@@ -4,6 +4,7 @@
 import type { ExerciseDef } from './exercises'
 import { isRelativeLoad, ladderFor, type Increments } from './ladder'
 import { setKg } from './sets'
+import { trainedAt } from './weeks'
 import type { BodyStat, ExerciseLog, SessionLog, Settings } from '../storage/types'
 
 /** Bodyweight to reckon with: the latest one logged, else the one in Settings. */
@@ -107,7 +108,7 @@ export function rowReps({
 
 export interface PastLift {
   sessionId: string
-  /** ISO date-time the session was finished. */
+  /** ISO date-time the session was started. */
   date: string
   /** The working load that day (kg). */
   weightKg: number
@@ -130,7 +131,7 @@ export function recentSessions(
     if (!s.completedAt || !log || !done.length) continue
     out.push({
       sessionId: s.id,
-      date: s.completedAt,
+      date: trainedAt(s).toISOString(),
       weightKg: log.weightKg,
       sets: done.map((x) => ({
         value: (kind === 'time' ? x.seconds : x.reps) ?? 0,

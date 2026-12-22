@@ -320,8 +320,8 @@ has Session A or B, otherwise the number of planned days. Repeating a session co
 new goal applies from the current week on, and so does a new default when the plan is
 edited: past weeks keep the goal they had.
 
-**Records.** At most one per lift per session: a new best estimated 1RM (on assisted
-and belt lifts, less help or more weight), otherwise more reps at a load than ever —
+**Records.** At most one per lift per session: a new best estimated 1RM (from sets of
+1–12 reps, as above; on assisted and belt lifts, less help or more weight), otherwise more reps at a load than ever —
 unless an equal or heavier set already had as many.
 
 **Time off.** Nothing is said before 7 days; strength and muscle hold for about 2–3

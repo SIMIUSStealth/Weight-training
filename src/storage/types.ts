@@ -147,6 +147,17 @@ export interface BodyStat {
   notes?: string
 }
 
+/**
+ * A workouts-per-week goal and the week it starts in (its Monday). `byPlan`: not
+ * chosen by hand but the plan's default when the plan was edited, so the next
+ * edit may move it again.
+ */
+export interface GoalEntry {
+  from: string
+  goal: number
+  byPlan?: true
+}
+
 export interface Settings {
   /** Rest timer length between sets, in seconds (spec suggests ~75). */
   restSeconds: number
@@ -167,7 +178,7 @@ export interface Settings {
    * Workouts-per-week goal, oldest first, each in force from its week on — so
    * changing it never rewrites past weeks. Missing = the default goal.
    */
-  weeklyGoals?: { from: string; goal: number }[]
+  weeklyGoals?: GoalEntry[]
   /** Your gym's weight steps (dumbbell rack, barbell, machines/cables). */
   increments?: Partial<Increments>
   /**
@@ -203,4 +214,6 @@ export interface BackupFile {
   progress: ExerciseProgress[]
   bodyStats: BodyStat[]
   settings: Settings
+  /** The workout that was open. Missing = none (or a backup from before this was kept). */
+  activeSession?: SessionLog
 }

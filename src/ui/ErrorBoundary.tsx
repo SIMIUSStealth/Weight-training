@@ -4,23 +4,8 @@
 // reload.
 
 import { Component, type ErrorInfo, type ReactNode } from 'react'
-import { loadAll } from '../storage/db'
+import { loadAll, toBackup } from '../storage/db'
 import { performBackup } from './backup'
-import type { BackupFile } from '../storage/types'
-
-/** A backup built from what's stored, bypassing the app's state. */
-async function backupFromStorage(): Promise<BackupFile> {
-  const data = await loadAll()
-  return {
-    app: 'iron-ladder',
-    version: data.settings.version ?? 1,
-    exportedAt: new Date().toISOString(),
-    sessions: data.sessions,
-    progress: data.progress,
-    bodyStats: data.bodyStats,
-    settings: data.settings,
-  }
-}
 
 interface State {
   error: Error | null
@@ -40,7 +25,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
 
   private backup = async () => {
     try {
-      const res = await performBackup(await backupFromStorage())
+      const res = await performBackup(toBackup(await loadAll()))
       this.setState({ status: res === 'cancelled' ? null : 'Backup saved. ✓' })
     } catch {
       this.setState({ status: 'Couldn’t read your data for a backup.' })

@@ -26,6 +26,15 @@ export function shouldReopen(active: SessionLog | null, now = Date.now()): boole
   )
 }
 
+/** Where a workout begins: its first exercise, no rest running. */
+export function firstPlace(session: SessionLog): WorkoutPlace {
+  return {
+    sessionId: session.id,
+    exerciseId: session.exercises[0].exerciseId,
+    restEndsAt: null,
+  }
+}
+
 /** The saved place, if it belongs to this workout — else none. */
 export function placeFor(
   place: WorkoutPlace | null,

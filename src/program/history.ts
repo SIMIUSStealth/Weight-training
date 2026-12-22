@@ -4,7 +4,7 @@
 
 import { recordCount } from './records'
 import { sessionVolumeKg } from './sets'
-import { groupKey, localDateKey } from './weeks'
+import { localDateKey, trainedAt, workoutDates } from './weeks'
 import type { SessionLog } from '../storage/types'
 
 export { localDateKey }
@@ -19,19 +19,18 @@ export function sessionDurationMin(session: SessionLog): number | null {
   return min >= 1 && min <= 240 ? min : null
 }
 
+const isInMonth = (d: Date, year: number, month: number) =>
+  d.getFullYear() === year && d.getMonth() === month
+
 /** Completed sessions of one local month (`month` 0–11), newest first. */
 export function monthSessions(sessions: SessionLog[], year: number, month: number): SessionLog[] {
   return sessions
-    .filter((s) => {
-      if (!s.completedAt) return false
-      const d = new Date(s.completedAt)
-      return d.getFullYear() === year && d.getMonth() === month
-    })
-    .sort((a, b) => (a.completedAt! < b.completedAt! ? 1 : -1))
+    .filter((s) => s.completedAt && isInMonth(trainedAt(s), year, month))
+    .sort((a, b) => trainedAt(b).getTime() - trainedAt(a).getTime())
 }
 
 export interface MonthRecap {
-  /** Distinct workouts (parts of a split count once). */
+  /** Distinct workouts started this month (a split is one, in its first part's month). */
   workouts: number
   sets: number
   volumeKg: number
@@ -48,14 +47,14 @@ export function monthRecap(sessions: SessionLog[], year: number, month: number):
   let volume = 0
   let prs = 0
   for (const s of inMonth) {
-    const day = new Date(s.completedAt!).getDate()
+    const day = trainedAt(s).getDate()
     if (!days.has(day)) days.set(day, s) // newest first, so the first seen is the latest
     prs += recordCount(s)
     volume += sessionVolumeKg(s)
     for (const e of s.exercises) sets += e.sets.filter((x) => x.done).length
   }
   return {
-    workouts: new Set(inMonth.map(groupKey)).size,
+    workouts: [...workoutDates(sessions).values()].filter((d) => isInMonth(d, year, month)).length,
     sets,
     volumeKg: Math.round(volume),
     prs,
@@ -78,19 +77,19 @@ export function calendarWeeks(year: number, month: number): (number | null)[][] 
 }
 
 /**
- * The session moved to another local day (YYYY-MM-DD), same time of day: its
- * start, its end and its sets' time stamps all shift together. Unchanged for
- * a malformed date, one after today, a half-typed year ("0002-11-09"), or a
- * session not yet finished.
+ * The session moved to be trained on another local day (YYYY-MM-DD), starting at
+ * the same time of day: its start, its end and its sets' time stamps all shift
+ * together. Unchanged for a malformed date, one after today, a half-typed year
+ * ("0002-11-09"), or a session not yet finished.
  */
 export function moveSessionToDay(session: SessionLog, day: string, now = new Date()): SessionLog {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day)
   if (!m || !session.completedAt) return session
   if (day > localDateKey(now) || Number(m[1]) < 2000) return session
-  const end = new Date(session.completedAt)
-  const moved = new Date(end)
+  const start = trainedAt(session)
+  const moved = new Date(start)
   moved.setFullYear(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
-  const delta = moved.getTime() - end.getTime()
+  const delta = moved.getTime() - start.getTime()
   if (!delta || Number.isNaN(delta)) return session
   const shift = (iso: string) => new Date(Date.parse(iso) + delta).toISOString()
   return {

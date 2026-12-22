@@ -2,7 +2,7 @@
 // each read the same way everywhere: decimals with a comma (as on the plates),
 // thousands with a space — never a comma that means both.
 
-import { formatSeconds } from '../program/analytics'
+import { formatDay, formatSeconds } from '../program/analytics'
 import { getExercise, type ExerciseDef } from '../program/exercises'
 import { formatKg, formatLoad, isRelativeLoad } from '../program/ladder'
 import { isHighRep } from '../program/metrics'
@@ -62,12 +62,7 @@ export function effortLabel(rir: number | undefined): string | null {
 
 /** A short date: "16 Dec", with the year once it isn't this one. */
 export function shortDate(t: number | string): string {
-  const d = new Date(t)
-  return d.toLocaleDateString(undefined, {
-    day: 'numeric',
-    month: 'short',
-    ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }),
-  })
+  return formatDay(t)
 }
 
 const KIND_ORDER: PRRecord['kind'][] = ['onerm', 'hold', 'reps']
