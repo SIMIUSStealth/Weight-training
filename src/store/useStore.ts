@@ -1115,7 +1115,7 @@ export const useStore = create<StoreState>((set, get) => ({
 
   setExerciseWeight: (exerciseId, weightKg) => {
     const { progress } = get()
-    const { setBy: _by, ...cur } =
+    const { setBy: _by, overruled: _was, ...cur } =
       progress[exerciseId] ?? defaultProgress(getExercise(exerciseId)) // yours now, not a session's
     const next = { ...cur, currentWeightKg: weightKg }
     save({ progress: [next] })
@@ -1124,7 +1124,8 @@ export const useStore = create<StoreState>((set, get) => ({
 
   setTimeTarget: (exerciseId, seconds) => {
     const { progress } = get()
-    const { setBy: _by, ...cur } = progress[exerciseId] ?? defaultProgress(getExercise(exerciseId))
+    const { setBy: _by, overruled: _was, ...cur } =
+      progress[exerciseId] ?? defaultProgress(getExercise(exerciseId))
     const next = { ...cur, targetSeconds: Math.max(0, seconds) }
     save({ progress: [next] })
     set({ progress: { ...progress, [exerciseId]: next } })

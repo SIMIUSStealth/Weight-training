@@ -25,12 +25,13 @@ export function judgeLog(
   // Judged by the scheme of the slot it ran in (Session A's 3 × 8, …).
   const def = effectiveDef(getExercise(log.exerciseId), log.slot)
   const res = applyProgression(def, before, rest, incrementsFor(def, settings))
+  const { overruled: _by, ...row } = res.progress
   const stamps = res.leveledUp
     ? { leveledUp: true, newWeightKg: res.newWeightKg, newSeconds: res.newSeconds }
     : {}
   return {
     log: { ...rest, ...stamps, before },
-    row: { ...res.progress, setBy: sessionId },
+    row: { ...row, setBy: sessionId },
     res,
   }
 }
@@ -113,14 +114,7 @@ export function reviseSession(
         s.exercises.some((e) => e.exerciseId === exerciseId && e.sets.some((x) => x.done)),
     )
     // Dated back by mistake it was overruled; with the date put right it isn't.
-    // The name on the row rules out a load set by hand since.
-    const regained =
-      !!edited &&
-      edited.completedAt !== old.completedAt &&
-      !later &&
-      !!start.setBy &&
-      cur?.setBy === start.setBy &&
-      sameLoad(cur, start)
+    const regained = !!edited && !later && cur?.overruled === id
     const last = cur?.setBy === id || regained
     const overruled = last && later
     // An edit that doesn't change the verdict (a note, a rep more) moves nothing.
@@ -135,14 +129,13 @@ export function reviseSession(
     }
 
     if (last) {
-      rows.push(overruled ? start : now.row)
+      rows.push(overruled ? { ...start, overruled: id } : now.row)
     } else {
       // Something newer decides the load. A session that started from this
       // one's row now starts from the corrected one, so deleting it too brings
       // back what this one earned as it now stands.
       const follows = (e: ExerciseLog) => e.exerciseId === exerciseId && e.before?.setBy === id
       const heir = next.find((s) => s.id !== id && s.exercises.some(follows))
-      if (!heir) continue
       next = next.map((s) =>
         s === heir ? patchLogs(s, (e) => (follows(e) ? { ...e, before: now.row } : e)) : s,
       )

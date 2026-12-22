@@ -135,6 +135,11 @@ export interface ExerciseProgress {
    * since, or saved before this was kept: no session can take it back.
    */
   setBy?: string
+  /**
+   * The session that set the load until its date was moved before another's. It
+   * decides again if that is put right. Gone once a workout or a hand sets one.
+   */
+  overruled?: string
 }
 
 /** A daily body-stats entry — the "raw materials" (Training Spec §1). */

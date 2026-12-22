@@ -984,22 +984,58 @@ describe('store: taking a level-up back', () => {
     expect([kg('bench-press'), kg('back-squat')]).toEqual([32.5, 40])
   })
 
-  it('a wrong date put right again gives the load back, unless it was set by hand', () => {
+  /** Move a session's date back by this many days (or forward, when negative). */
+  const daysAgo = (id: string, n: number) => {
+    const s = st().sessions.find((x) => x.id === id)!
+    const at = (iso: string) => new Date(Date.parse(iso) - n * 86_400_000).toISOString()
+    st().updateSession({ ...s, startedAt: at(s.startedAt), completedAt: at(s.completedAt!) })
+  }
+
+  it.each(['a workout', 'one from before this was kept', 'hand'])(
+    'a wrong date put right again gives the load back, where %s had set the one before',
+    async (by) => {
+      train({ 'bench-press': [7, 7, 7] })
+      if (by === 'hand') st().setExerciseWeight('bench-press', 30)
+      if (by.startsWith('one')) {
+        const file = JSON.parse(JSON.stringify(st().getBackup())) as BackupFile
+        for (const s of file.sessions) for (const e of s.exercises) delete e.before
+        for (const p of file.progress) delete p.setBy
+        await st().importData(file)
+      }
+      const s2 = train({ 'bench-press': [8, 8, 8] })
+      daysAgo(s2.id, 9)
+      expect(kg('bench-press')).toBe(30)
+      daysAgo(s2.id, -9)
+      expect(kg('bench-press')).toBe(32.5)
+      // … but not once a hand has set it since, even to the same number.
+      daysAgo(s2.id, 9)
+      st().setExerciseWeight('bench-press', 30)
+      daysAgo(s2.id, -9)
+      expect(kg('bench-press')).toBe(30)
+    },
+  )
+
+  it('nor once a newer workout has set it', () => {
     train({ 'bench-press': [7, 7, 7] })
     const s2 = train({ 'bench-press': [8, 8, 8] })
-    expect(kg('bench-press')).toBe(32.5)
-    const daysAgo = (n: number) => {
-      const s = st().sessions.find((x) => x.id === s2.id)!
-      const at = (iso: string) => new Date(Date.parse(iso) - n * 86_400_000).toISOString()
-      st().updateSession({ ...s, startedAt: at(s.startedAt), completedAt: at(s.completedAt!) })
-    }
-    daysAgo(9)
+    daysAgo(s2.id, 9)
+    const s3 = train({ 'bench-press': [7, 7, 7] })
+    daysAgo(s2.id, -0.0001) // before s3 still
+    daysAgo(s2.id, 9)
     expect(kg('bench-press')).toBe(30)
-    daysAgo(-9)
-    expect(kg('bench-press')).toBe(32.5)
-    daysAgo(9)
-    st().setExerciseWeight('bench-press', 30)
-    daysAgo(-9)
+    expect(st().progress['bench-press'].setBy).toBe(s3.id)
+  })
+
+  it('keeps the “up” mark right on a session that no longer decides', () => {
+    train({ 'bench-press': [7, 7, 7] })
+    const s2 = train({ 'bench-press': [8, 8, 8] })
+    const up = () => st().sessions.find((s) => s.id === s2.id)!.exercises[0].leveledUp
+    daysAgo(s2.id, 9)
+    expect(up()).toBe(true)
+    edit(s2.id, 'bench-press', [8, 8, 7])
+    expect(up()).toBeUndefined()
+    edit(s2.id, 'bench-press', [8, 8, 8])
+    expect(up()).toBe(true)
     expect(kg('bench-press')).toBe(30)
   })
 
