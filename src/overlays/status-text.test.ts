@@ -38,6 +38,12 @@ describe('the status card', () => {
     })
   })
 
+  it('enough reps for this target on a day that asked for more: says so, not “30 of 30”', () => {
+    expect(
+      text('lat-pulldown', weekly('lat-pulldown', [[50, reps(11, 10, 10)]]), { currentWeightKg: 50 }, 'b-pull').sub,
+    ).toBe('Enough last time for 3 × 10. Do that again and it moves up')
+  })
+
   it('is not stuck at a load that was never trained', () => {
     const eased = text('lat-pulldown', flat(6), { currentWeightKg: 45 }, 'b-pull')
     expect(eased).toEqual({ title: 'Changed to 45 kg', sub: 'Last time: 26 of 30 reps at 50 kg.' })

@@ -100,6 +100,23 @@ export function collectBests(
   return bests
 }
 
+/**
+ * The set to show as the all-time best: the one behind the best estimate, unless
+ * a longer one (over MAX_E1RM_REPS, so without an estimate) beat it outright —
+ * no less weight and more reps.
+ */
+export function bestSet(bests: ExerciseBests): { kg: number; reps: number; est?: number } | null {
+  if (!bests.best1RM) return null
+  let top: { kg: number; reps: number; est?: number } = {
+    kg: bests.best1RMWeightKg!,
+    reps: bests.best1RMReps!,
+    est: bests.best1RM,
+  }
+  const longer = [...bests.repsAtWeight].map(([key, reps]) => ({ kg: Number(key), reps }))
+  for (const set of longer) if (set.kg >= top.kg - 1e-9 && set.reps > top.reps) top = set
+  return top
+}
+
 /** The record a rep lift set in this session, if any. */
 function repsRecord(
   def: ExerciseDef,

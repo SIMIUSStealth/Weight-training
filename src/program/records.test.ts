@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { collectBests, detectPRs, epley1RM, recordCount, restampPRs, sameLifts } from './records'
+import { bestSet, collectBests, detectPRs, epley1RM, recordCount, restampPRs, sameLifts } from './records'
 import type { SessionLog, SetLog } from '../storage/types'
 
 const reps = (...rs: number[]): SetLog[] => rs.map((r) => ({ reps: r, done: true }))
@@ -309,5 +309,35 @@ describe('sameLifts', () => {
     expect(sameLifts(s, { ...s, completedAt: '2026-01-02T10:00:00Z' })).toBe(false)
     expect(sameLifts(withSet({ reps: 8, done: true }), withSet({ reps: 9, done: true }))).toBe(false)
     expect(sameLifts(withSet({ reps: 8, done: true }), withSet({ reps: 8, done: true, weightKg: 45 }))).toBe(false)
+  })
+})
+
+describe('bestSet', () => {
+  const best = (...sets: [reps: number, kg: number][]) =>
+    bestSet(
+      collectBests('bench-press', [
+        {
+          id: 'a',
+          startedAt: '2026-01-01T10:00:00Z',
+          completedAt: '2026-01-01T11:00:00Z',
+          exercises: [
+            {
+              exerciseId: 'bench-press',
+              weightKg: 16,
+              sets: sets.map(([reps, weightKg]) => ({ reps, weightKg, done: true })),
+            },
+          ],
+        },
+      ]),
+    )
+
+  it('a longer set at the same weight or more is the best, without an estimate', () => {
+    expect(best([12, 16], [14, 16])).toEqual({ kg: 16, reps: 14 })
+    expect(best([12, 16], [13, 18])).toEqual({ kg: 18, reps: 13 })
+  })
+
+  it('a long set at less weight doesn’t replace the one with the best estimate', () => {
+    expect(best([8, 50], [20, 40])).toMatchObject({ kg: 50, reps: 8 })
+    expect(best([8, 50]) && best([8, 50])!.est).toBeGreaterThan(60)
   })
 })

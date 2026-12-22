@@ -292,6 +292,14 @@ describe('assessStartWeight', () => {
     expect(assessStartWeight(push, repLog('cable-pushdown', 15, reps(7, 6, 5)), false)).toBe('too_heavy')
   })
 
+  it('a fixed target missed by a few reps is not too heavy', () => {
+    const press = { ...push, repMin: 8, repMax: 8 }
+    const first = (...rs: number[]) => assessStartWeight(press, repLog('cable-pushdown', 15, reps(...rs)), false)
+    expect(first(8, 8, 7)).toBeNull()
+    expect(first(8, 6, 5)).toBeNull()
+    expect(first(8, 6, 4)).toBe('too_heavy')
+  })
+
   it('returns null for a sensible first session', () => {
     expect(assessStartWeight(push, repLog('cable-pushdown', 15, reps(10, 9, 8)), false)).toBeNull()
   })

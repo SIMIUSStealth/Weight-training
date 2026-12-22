@@ -140,7 +140,9 @@ export function Summary({ summary }: { summary: SessionSummary }) {
                     <div className="tiny muted">
                       {getExercise(lu.exerciseId).equipment === 'none'
                         ? 'hold target raised'
-                        : 'load raised'}
+                        : lu.from.includes('assist')
+                          ? 'less assistance'
+                          : 'load raised'}
                     </div>
                   </div>
                   <div style={{ fontWeight: 800 }}>

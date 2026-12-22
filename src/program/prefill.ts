@@ -3,6 +3,7 @@
 
 import type { ExerciseDef } from './exercises'
 import { isRelativeLoad, ladderFor, type Increments } from './ladder'
+import { FIXED_DROP } from './progression'
 import { setKg } from './sets'
 import { trainedAt } from './weeks'
 import type { BodyStat, ExerciseLog, SessionLog, Settings } from '../storage/types'
@@ -18,9 +19,6 @@ export function currentBodyweight(
   }
   return latest?.bodyweightKg ?? settings.bodyweightKg
 }
-
-/** How far below a fixed target (3 × 10) the reps at a new load may open. */
-const FIXED_DROP = 3
 
 /**
  * Reps to pre-fill a set with. At last time's load or lighter: what was done

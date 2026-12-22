@@ -67,6 +67,20 @@ export interface LiftStatus {
 }
 
 /**
+ * How far the last session was from a step up. It can be all the way without
+ * one having come: done on a day that asks for more (3 × 12), it is enough for
+ * the day that asks for less (3 × 10).
+ */
+export function towardStep(
+  s: Pick<LiftStatus, 'lastTotal' | 'goalTotal'>,
+  def: { sets: number; repMax: number },
+): string {
+  return s.lastTotal >= s.goalTotal
+    ? `Enough last time for ${def.sets} × ${def.repMax}. Do that again and it moves up`
+    : `${s.lastTotal} of ${s.goalTotal} reps to the next step`
+}
+
+/**
  * STUCK = 5+ sessions at the load, no new best TOTAL reps (scheme's sets at the
  * working load, drop sets excluded) in the last 4, and 21+ days since that best.
  * A 14+ day break makes the next two sessions 'rebuilding'.
@@ -226,7 +240,7 @@ export function liftStatusFor(
         (progressAt > 0 || (!!before && kg > before.log.weightKg + 1e-9))),
   }
   if (canClimb && lastTotal < goalTotal) {
-    out.message = `${lastTotal} of ${goalTotal} reps to the next step.`
+    out.message = `${towardStep(out, def)}.`
   }
   // On a break now, whatever the last session did: the next is the first back.
   if (sinceBreak === 0) {

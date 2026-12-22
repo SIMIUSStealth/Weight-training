@@ -4,7 +4,7 @@
 
 import type { ExerciseDef } from '../program/exercises'
 import { formatLoad } from '../program/ladder'
-import type { LiftStatus, StrengthTrend } from '../program/metrics'
+import { towardStep, type LiftStatus, type StrengthTrend } from '../program/metrics'
 import { isLoaded, type Recommendation } from '../program/progression'
 import { formatSeconds } from '../program/analytics'
 
@@ -79,7 +79,7 @@ export function statusText(
       : status.state === 'moving'
         ? direction(status.progressed, trend)
         : STATE_TITLE[status.state],
-    sub: status.canClimb ? `${reps} to the next step` : `${reps} last time`,
+    sub: status.canClimb ? towardStep(status, def) : `${reps} last time`,
     advice,
     progress:
       status.canClimb && status.goalTotal > 0

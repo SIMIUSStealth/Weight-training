@@ -182,6 +182,9 @@ export function applyProgression(
 
 export type StartAssessment = 'too_light' | 'too_heavy' | null
 
+/** A fixed target (3 × 8) is the top of a range too; its bottom is this many reps lower. */
+export const FIXED_DROP = 3
+
 /**
  * On the FIRST time an exercise is performed, a starting weight that is clearly
  * wrong shows up immediately: way over the top of the range (too light) or
@@ -197,7 +200,8 @@ export function assessStartWeight(
   if (!done.length) return null
   const worst = worstSet(log, def.kind)
   const best = bestSet(log, def.kind)
-  if (worst < def.repMin) return 'too_heavy'
+  const floor = def.repMin === def.repMax ? def.repMin - FIXED_DROP : def.repMin
+  if (worst < floor) return 'too_heavy'
   if (best >= def.repMax + 3) return 'too_light'
   return null
 }

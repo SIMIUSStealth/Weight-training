@@ -12,7 +12,7 @@ import { WeightStepButton, WeightStepSheet } from '../ui/WeightStep'
 import { computeRecommendation, defaultProgress, isLoaded } from '../program/progression'
 import { getGuide } from '../program/guides'
 import { isHighRep, liftStatus, strengthTrend, timedTrend, type StrengthTrend } from '../program/metrics'
-import { collectBests } from '../program/records'
+import { bestSet, collectBests } from '../program/records'
 import { setKg } from '../program/sets'
 import { trainedAt } from '../program/weeks'
 import {
@@ -100,9 +100,10 @@ export function ExerciseDetail({ exerciseId }: { exerciseId: string }) {
   const isHold = isTime && !loaded
   const bestLabel = (() => {
     if (isTime) return `${formatSeconds(bests.longestHold)} ${isHold ? 'hold' : 'set'}`
-    if (bests.best1RM > 0) {
-      const set = `${bests.best1RMReps} × ${formatKg(bests.best1RMWeightKg ?? 0)}`
-      return trendOnly(def) ? set : `${set} · est. max ${formatEstimate(bests.best1RM)}`
+    const best = bestSet(bests)
+    if (best) {
+      const set = `${best.reps} × ${formatKg(best.kg)}`
+      return trendOnly(def) || !best.est ? set : `${set} · est. max ${formatEstimate(best.est)}`
     }
     const top = bests.topSet
     return top ? `${top.reps} reps @ ${formatLoad(def.equipment, top.weightKg)}` : ''

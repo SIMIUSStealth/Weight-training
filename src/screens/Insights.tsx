@@ -134,6 +134,7 @@ function NeedsAttention({
   falling: string[]
 }) {
   const openOverlay = useStore((s) => s.openOverlay)
+  const alsoDown = falling.filter((id) => !alerts.some((a) => a.exerciseId === id))
   return (
     <>
       <Question title="Needs attention" />
@@ -174,6 +175,13 @@ function NeedsAttention({
               </button>
             )
           })}
+          {alsoDown.length > 0 && (
+            <div className="link-row">
+              <span className="s strong">
+                Down: {alsoDown.map((id) => getExercise(id).name).join(', ')}.
+              </span>
+            </div>
+          )}
         </div>
       )}
     </>

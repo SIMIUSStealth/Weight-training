@@ -684,6 +684,9 @@ h1 {
   flex-wrap: wrap;
   gap: 13px 6px;
 }
+.pill-wrap .ex-pill {
+  max-width: 100%; /* room to say it all, unlike the one-line strip */
+}
 .ex-pill .nm {
   overflow: hidden;
   text-overflow: ellipsis;
